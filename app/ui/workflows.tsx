@@ -3,7 +3,7 @@
 import { Button } from "./primitives/button";
 import { Textarea } from "./primitives/textarea";
 import { Input } from "./primitives/input";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { dateTime, message, request, type Detail, type Environment, type Team, type Workspace } from "./client";
 import { Action, Badge, Field, Form } from "./controls";
 
@@ -53,11 +53,19 @@ export function TeamPanel({ workspace, team, uid, reload }: { workspace: Workspa
 
 export function RunControls({ detail, workspace, uid, save }: { detail: Detail; workspace: Workspace; uid: string; save: (action: string, data: object) => Promise<void> }) {
   const { run, frozen, results } = detail;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const stoppingRun = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (run?.state === "stopped" && stoppingRun.current === run.id) {
+      stoppingRun.current = null;
+      heading.current?.focus();
+    }
+  }, [run?.id, run?.state]);
   if (!run || !frozen || !results) return null;
   const owns = workspace.role === "admin" || (workspace.role === "editor" && frozen.owner === uid);
   const risk = results.inconclusive || results.breached || results.guardrailRisk;
   return <section className="card padded">
-    <h2>{run.state === "stopped" ? "Decision and rollout" : "Run controls"}</h2>
+    <h2 ref={heading} tabIndex={-1}>{run.state === "stopped" ? "Decision and rollout" : "Run controls"}</h2>
     {run.state === "stopped" ? <>
       <p className="muted">The run serves baseline. Record the team’s recommendation here and track any external release separately.</p>
       <dl className="facts"><dt>Recommendation</dt><dd>{run.decision ? <><strong>{run.decision.recommendation}</strong> · {run.decision.reason}</> : "No decision recorded"}</dd>
@@ -77,7 +85,14 @@ export function RunControls({ detail, workspace, uid, save }: { detail: Detail; 
         : "Evaluations can serve either arm. A pause or stop immediately invalidates outstanding receipts."}</p>
       {owns && <div className="actions">
         <Action title={run.state === "paused" ? "Resume run" : "Pause run"} label={run.state === "paused" ? "Resume" : "Pause"} save={data => save(run.state === "paused" ? "resume" : "pause", data)} />
-        <Action title="Stop run" label="Stop permanently" save={data => save("stop", data)}><p>Stop freezes results and permanently returns this run to baseline.</p></Action>
+        <Action title="Stop run" label="Stop permanently" save={async data => {
+          stoppingRun.current = run.id;
+          try { await save("stop", data); }
+          catch (error) {
+            stoppingRun.current = null;
+            throw error;
+          }
+        }}><p>Stop freezes results and permanently returns this run to baseline.</p></Action>
       </div>}
     </>}
   </section>;

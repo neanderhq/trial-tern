@@ -1,7 +1,8 @@
 import { GoogleAuth } from "google-auth-library";
 import { z } from "zod";
 import { db } from "./db.ts";
-import { Problem } from "./model.ts";
+import { hash, Problem } from "./model.ts";
+import { workspaceScope, readContinuation } from "../lib/continuation.ts";
 
 export const emailSchema = z.email().max(254).transform(email => email.toLowerCase());
 export const sessionCookie = "trial_tern_session";
@@ -85,16 +86,20 @@ export async function publisherEmail() {
   }
 }
 
-export async function sendLink(email: string, entry: "setup" | "invite" | "signin" | "reset", invite?: string) {
+export async function sendLink(email: string, entry: "setup" | "invite" | "signin" | "reset", invite?: string, continuation?: string) {
   if (entry === "setup") {
     if ((await db().query("select 1 from workspaces where first")).rowCount) throw new Problem(409, "The workspace is already set up.");
     if (email !== await publisherEmail()) return { sent: true };
   } else if (entry === "invite") {
-    if (!(await db().query("select 1 from invitations where digest=$1 and email=$2 and used is null and revoked is null and expires>now()", [invite, email])).rowCount) return { sent: true };
+    if (!(await db().query("select 1 from invitations where digest=$1 and email=$2 and used is null and revoked is null and expires>now()", [invite ? hash(invite) : null, email])).rowCount) return { sent: true };
   } else if (!(await db().query("select 1 from members where email=$1 and active", [email])).rowCount) return { sent: true };
 
-  const next = new URL("/", origin());
+  const appOrigin = origin();
+  const scope = readContinuation(continuation ?? "", appOrigin);
+  const next = new URL("/", appOrigin);
+  if (scope && (entry === "signin" || entry === "reset")) next.search = workspaceScope(scope).toString();
   next.searchParams.set("entry", entry);
+  if (entry === "invite" && invite) next.searchParams.set("invite", invite);
   const { ok, value } = await identity("sendOobCode", entry === "reset"
     ? { requestType: "PASSWORD_RESET", email, continueUrl: next.href }
     : { requestType: "EMAIL_SIGNIN", email, continueUrl: next.href, canHandleCodeInApp: true });

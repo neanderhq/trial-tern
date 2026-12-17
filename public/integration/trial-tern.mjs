@@ -1,20 +1,36 @@
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const environmentKey = /^tt_[A-Za-z0-9_-]{43}$/;
+const opaqueId = /^[A-Za-z0-9_-]{1,128}$/;
+const planKey = /^[a-z][a-z0-9_-]{0,63}$/;
+const receiptKey = /^[a-f0-9]{64}$/;
+
+function matches(pattern, value) {
+  return typeof value === "string" && value.trim() === value && pattern.test(value);
+}
+
+function enabledAssignment(value) {
+  if (value?.enabled !== true || typeof value.treatment !== "boolean"
+    || !matches(planKey, value.arm) || !matches(receiptKey, value.receipt)
+    || !matches(planKey, value.metric) || !(value.guardrail === null || matches(planKey, value.guardrail))) return null;
+  const { enabled, arm, treatment, metric, guardrail, receipt } = value;
+  return { enabled, arm, treatment, metric, guardrail, receipt };
+}
+
 /**
  * Import on the product server. Use a verified environment credential and an
  * opaque, stable ID. Render baseline when disabled. Record exposure only after
  * the client confirms that the evaluated variant was rendered.
  */
-export function trialTern({ origin, credential, experiment, run, off = true }) {
-  let base;
-  try {
-    const url = new URL(origin);
-    if (url.protocol === "https:" && url.href === url.origin + "/") base = url.origin;
-  } catch { /* Incomplete configuration leaves baseline enabled. */ }
-  const baseline = { enabled: false, arm: "control", receipt: null };
+export function trialTern(config) {
+  const { origin, credential, experiment, run, off } = config ?? {};
+  const url = typeof origin === "string" ? URL.parse(origin) : null;
+  const ready = off === false && url?.protocol === "https:" && url.href === url.origin + "/"
+    && matches(environmentKey, credential) && matches(uuid, experiment) && matches(uuid, run);
 
   async function post(action, subject, data) {
-    if (off || !base || !credential || !experiment || !run || !subject) return null;
+    if (!ready || !matches(opaqueId, subject)) return null;
     try {
-      const response = await fetch(`${base}/api/trial/${action}`, {
+      const response = await fetch(`${url.origin}/api/trial/${action}`, {
         method: "POST", redirect: "error", cache: "no-store",
         headers: { authorization: `Bearer ${credential}`, "content-type": "application/json" },
         body: JSON.stringify({ experiment, run, subject, ...data }),
@@ -26,13 +42,18 @@ export function trialTern({ origin, credential, experiment, run, off = true }) {
     }
   }
 
+  async function event(subject, receipt, id, metric) {
+    return matches(receiptKey, receipt) && matches(opaqueId, id)
+      && (await post("event", subject, { receipt, event: id, metric }))?.accepted === true;
+  }
+
   return {
-    async evaluate(subject) { return await post("evaluate", subject) ?? baseline; },
-    async exposure(subject, receipt, event) {
-      return Boolean(receipt && (await post("event", subject, { receipt, event, metric: "$exposure" }))?.accepted);
+    async evaluate(subject) {
+      return enabledAssignment(await post("evaluate", subject)) ?? { enabled: false, arm: "control", receipt: null };
     },
-    async outcome(subject, receipt, event, metric) {
-      return Boolean(receipt && (await post("event", subject, { receipt, event, metric }))?.accepted);
+    exposure(subject, receipt, id) { return event(subject, receipt, id, "$exposure"); },
+    async outcome(subject, receipt, id, metric) {
+      return matches(planKey, metric) && event(subject, receipt, id, metric);
     },
   };
 }

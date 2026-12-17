@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { freePort, waitReady } from "./test-server.mjs";
 import { disposableDatabase } from "./disposable-db.mjs";
@@ -23,13 +23,19 @@ let server;
 let browser;
 let container = false;
 const sent = [];
+const identityActions = [];
 const ses = createServer(async (request, response) => {
-  if (request.method !== "POST" || request.url !== "/v2/email/outbound-emails") {
+  if (request.method !== "POST" || !["/v2/email/outbound-emails", "/identity-action"].includes(request.url)) {
     response.writeHead(404).end();
     return;
   }
   let body = "";
   for await (const chunk of request) body += chunk;
+  if (request.url === "/identity-action") {
+    identityActions.push(JSON.parse(body));
+    response.writeHead(204).end();
+    return;
+  }
   sent.push(JSON.parse(body));
   response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ MessageId: randomUUID() }));
 });
@@ -86,7 +92,8 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const page = await context.newPage();
   async function inspect(name, width, height) {
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} at ${width}×${height}`);
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(scrollWidth <= width, `${name} at ${width}×${height} has document width ${scrollWidth}`);
     const issues = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
     assert.deepEqual(issues.violations.map(issue => ({ id: issue.id, targets: issue.nodes.map(node => node.target) })), [], `${name} at ${width}×${height}`);
     await page.screenshot({ path: `${directory}/${name.toLowerCase()}-${width}x${height}.png`, fullPage: true });
@@ -94,7 +101,25 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const base = `/?workspace=${fixture.workspace}&project=${fixture.project}&env=live`;
-  await page.goto(origin + base);
+  const deepLink = origin + base + "&experiment=d1000000-0000-4000-8000-000000000100&view=results&run=d1000000-0000-4000-8000-000000000200";
+  async function passwordSignIn(target) {
+    await target.getByRole("button", { name: "Use a password" }).click();
+    await target.getByLabel("Work email").fill(fixture.email);
+    await target.getByLabel("Password", { exact: true }).fill("Fictional only 123!");
+    await target.getByRole("button", { name: "Sign in", exact: true }).click();
+  }
+  async function requestVerification(target, email) {
+    await target.getByLabel("Work email").fill(email);
+    await target.getByRole("button", { name: "Email me a link" }).click();
+    await target.getByText("If this email is eligible", { exact: false }).waitFor();
+    assert.equal(identityActions.at(-1).email, email);
+    return identityActions.at(-1).href;
+  }
+  async function verifyIdentity(target, email) {
+    await target.getByLabel("Work email").fill(email);
+    await target.getByRole("button", { name: "Continue with verification" }).click();
+  }
+  await page.goto(deepLink);
   await page.getByRole("button", { name: "Use a password" }).waitFor();
   if (!gallery) {
     await inspect("sign-in", 1440, 900);
@@ -102,11 +127,9 @@ try {
     await inspect("sign-in", 375, 812);
     await page.setViewportSize({ width: 1440, height: 900 });
   }
-  await page.getByRole("button", { name: "Use a password" }).click();
-  await page.getByLabel("Work email").fill(fixture.email);
-  await page.getByLabel("Password", { exact: true }).fill("Fictional only 123!");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("heading", { name: "Experiments", exact: true }).waitFor();
+  await passwordSignIn(page);
+  await page.getByRole("heading", { name: "Primary outcome" }).waitFor();
+  assert.equal(page.url(), deepLink);
   await page.goto(origin + base);
   await page.getByRole("link", { name: "First project checklist", exact: true }).waitFor();
   assert.equal(await page.title(), "Trial Tern");
@@ -125,18 +148,59 @@ try {
     await page.screenshot({ path: directory + "/cover.png", fullPage: true });
   }
   if (!gallery) {
-    for (const [width, height] of [[1440, 900], [820, 900], [375, 812], [1280, 600], [375, 600]]) {
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Export CSV" }).click(),
+    ]);
+    assert.equal(download.suggestedFilename(), "trial-tern-results.csv");
+    await expect(page.getByText("Results exported.", { exact: true })).toBeVisible();
+
+    const guest = await browser.newContext();
+    try {
+      const signedOut = await guest.newPage();
+      await signedOut.goto(deepLink);
+      const action = await requestVerification(signedOut, fixture.email);
+      const callback = await guest.newPage();
+      await callback.goto(action);
+      await verifyIdentity(callback, fixture.email);
+      await callback.getByRole("heading", { name: "Primary outcome" }).waitFor();
+      assert.equal(callback.url(), deepLink);
+
+      await guest.clearCookies();
+      const denied = deepLink.replace(fixture.workspace, fixture.isolated);
+      await signedOut.goto(denied);
+      await passwordSignIn(signedOut);
+      await signedOut.getByRole("heading", { name: "Workspace unavailable" }).waitFor();
+      assert.equal(signedOut.url(), denied);
+    } finally { await guest.close(); }
+
+    async function activeDestination(nav, name) {
+      const active = nav.getByRole("link", { name, exact: true });
+      await expect(active).toHaveAttribute("aria-current", "page");
+      await expect(active).toHaveCSS("background-color", "rgb(239, 246, 255)");
+      await expect(active).toHaveCSS("font-weight", "600");
+      await expect(active.locator("svg")).toHaveCSS("color", "rgb(29, 78, 216)");
+      assert.equal(await nav.locator('[aria-current="page"]').count(), 1);
+    }
+    const workspaceNav = page.getByRole("navigation", { name: "Workspace navigation" });
+    const experimentNav = page.getByRole("navigation", { name: "Experiment sections" });
+    for (const [width, height] of [[375, 812], [1440, 900], [820, 900], [1280, 600], [375, 600]]) {
       await page.setViewportSize({ width, height });
       for (const section of ["Plan", "Results", "Integration", "History"]) {
         await page.getByRole("navigation", { name: "Experiment sections" }).getByRole("link", { name: section }).click();
         await page.getByRole("heading", { name: "First project checklist", exact: true }).waitFor();
+        await activeDestination(workspaceNav, "Experiments");
+        await activeDestination(experimentNav, section);
         await inspect(section, width, height);
       }
       await page.goto(origin + base);
       await page.getByRole("link", { name: "First project checklist", exact: true }).waitFor();
+      await page.mouse.move(0, 0);
+      assert.match(await page.getByRole("link", { name: "New experiment" }).evaluate(el => getComputedStyle(el).backgroundImage), /rgb\(23, 105, 176\)/);
       await inspect("register", width, height);
       await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("link", { name: "Team" }).click();
       await page.getByRole("heading", { name: "Workspace team" }).waitFor();
+      await activeDestination(workspaceNav, "Team");
       await inspect("team", width, height);
       await page.goto(resultsUrl);
       await page.getByRole("heading", { name: "First project checklist", exact: true }).waitFor();
@@ -176,7 +240,22 @@ try {
     await page.getByRole("heading", { name: "Primary outcome" }).waitFor();
     await page.getByText("Inconclusive", { exact: true }).waitFor();
 
-    await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("link", { name: "Team" }).click();
+    const stoppedRunUrl = page.url();
+    const stopButton = page.getByRole("button", { name: "Stop run" });
+    await stopButton.focus();
+    await page.keyboard.press("Enter");
+    const stopDialog = page.getByRole("dialog", { name: "Stop run" });
+    await stopDialog.getByLabel("Reason").fill("End this fictional instrumentation run.");
+    await page.keyboard.press("Tab");
+    await expect(stopDialog.getByRole("button", { name: "Stop permanently" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const decisionHeading = page.getByRole("heading", { name: "Decision and rollout" });
+    await expect(decisionHeading).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Record decision" })).toBeFocused();
+    await page.screenshot({ path: directory + "/stopped-keyboard.png", fullPage: true });
+
+    await workspaceNav.getByRole("link", { name: "Team" }).click();
     await page.getByLabel("Email", { exact: true }).fill("invited@alderline.example");
     await page.getByRole("button", { name: "Send invitation" }).click();
     await page.getByText("Invitation submitted to managed mail.").waitFor();
@@ -187,25 +266,46 @@ try {
     const invitation = new URL(sent[0].Content.Simple.Body.Text.Data.match(/https?:\/\/[^\s]+/)[0]);
     assert.equal(invitation.origin, origin);
     assert.ok(sent[0].Content.Simple.Body.Html.Data.includes(invitation.href));
-    const editor = await browser.newPage({ viewport: { width: 375, height: 812 } });
+    const token = invitation.searchParams.get("invite");
+    assert.ok(token);
+    const redeem = target => target.request.post(origin + "/api/trial/redeem", {
+      data: { invite: token }, headers: { origin },
+    });
+    assert.equal((await redeem(page)).status(), 403);
+    const editor = await browser.newContext({ viewport: { width: 375, height: 812 } });
     try {
-      await editor.goto(invitation.href);
-      await editor.getByLabel("Work email").fill("invited@alderline.example");
-      await editor.getByRole("button", { name: "Email me a link" }).click();
-      await editor.getByText("If this email is eligible", { exact: false }).waitFor();
-      await editor.goto(origin + "/?entry=invite&oobCode=fictional-invite-verification");
-      await editor.getByLabel("Work email").fill("invited@alderline.example");
-      await editor.getByRole("button", { name: "Continue with verification" }).click();
-      await editor.getByRole("button", { name: "Accept invitation" }).click();
-      await editor.getByRole("heading", { name: "Experiments", exact: true }).waitFor();
+      const entry = await editor.newPage();
+      await entry.goto(invitation.href);
+      const action = await requestVerification(entry, "invited@alderline.example");
+      assert.equal(new URL(new URL(action).searchParams.get("continueUrl")).searchParams.get("invite"), token);
+      const callback = await editor.newPage();
+      await callback.goto(action);
+      await verifyIdentity(callback, "invited@alderline.example");
+      await callback.getByRole("button", { name: "Accept invitation" }).click();
+      await callback.getByRole("heading", { name: "Experiments", exact: true }).waitFor();
+      assert.equal((await redeem(callback)).status(), 403);
       const teamState = await (await page.request.get(origin + "/api/trial/team?workspace=" + fixture.workspace)).json();
       assert.equal(teamState.members.find(member => member.email === "invited@alderline.example")?.role, "editor");
+      await callback.getByRole("link", { name: "New experiment" }).click();
+      await callback.getByLabel("Experiment name").fill("Invited editor’s fictional draft");
+      await callback.getByLabel("Hypothesis").fill("A shorter checklist helps a fictional team.");
+      await callback.getByLabel("Primary conversion event").fill("project_created");
+      await callback.getByRole("button", { name: "Create draft" }).click();
+      const draft = callback.getByRole("heading", { name: "Invited editor’s fictional draft" });
+      await draft.waitFor();
+      await callback.reload();
+      await draft.waitFor();
+      await expect(callback.getByRole("paragraph").filter({ hasText: /^A shorter checklist helps a fictional team\.$/ })).toBeVisible();
     } finally { await editor.close(); }
 
     await stop();
     await postgres.restart();
     await seed(postgres.url);
     await start();
+    await page.goto(stoppedRunUrl);
+    await page.getByRole("heading", { name: "Decision and rollout" }).waitFor();
+    const outcome = page.getByRole("region", { name: "Primary outcome by variant" });
+    await expect(outcome.getByRole("cell", { name: "100.00%" })).toHaveCount(1);
     await page.goto(resultsUrl);
     await page.getByRole("heading", { name: "Primary outcome" }).waitFor();
     assert.equal(await page.getByText("38,000", { exact: true }).count(), 1);

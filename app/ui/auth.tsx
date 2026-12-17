@@ -5,6 +5,7 @@ import { Input } from "./primitives/input";
 import { useState } from "react";
 import { request, route, type Profile } from "./client";
 import { Field, Form, Mark } from "./controls";
+import { returnPath } from "../../lib/continuation";
 
 export function Auth({ params, next }: { params: URLSearchParams; next: (profile: Profile) => void }) {
   const invite = params.get("invite") ?? "";
@@ -24,11 +25,11 @@ export function Auth({ params, next }: { params: URLSearchParams; next: (profile
       <Form key={mode + code} label={code ? reset ? "Set new password" : "Continue with verification" : mode === "password" ? "Sign in" : "Email me a link"} onSave={async data => {
         if (code && reset) {
           await request("reset-password", { data: { ...data, code } });
-          window.location.replace(route({ entry: "password" }));
+          window.location.replace(returnPath(params, "password"));
         } else if (code || mode === "password") {
           next(await request<Profile>("sign-in", { data: { ...data, method: code ? "link" : "password", code } }));
         } else {
-          await request("send-link", { data: { ...data, entry: mode, invite } });
+          await request("send-link", { data: { ...data, entry: mode, invite, continueUrl: new URL(returnPath(params), window.location.origin).href } });
           setStatus("If this email is eligible, a secure link will arrive shortly. Open it in this browser.");
         }
       }}>
@@ -40,7 +41,7 @@ export function Auth({ params, next }: { params: URLSearchParams; next: (profile
         {([["signin", "Email link"], ["password", "Use a password"], ["setup", "Set up as publisher"], ["reset", "Recover password"]] as const)
           .filter(([key]) => mode !== key).map(([key, label]) => <Button variant="link" className="link-button" key={key} onClick={() => { setMode(key); setStatus(""); }}>{label}</Button>)}
       </nav>}
-      {code && <a href={route({ entry: initial, invite })}>Request a new link</a>}
+      {code && <a href={returnPath(params, initial)}>Request a new link</a>}
     </section>
   </main>;
 }
@@ -53,7 +54,6 @@ export function Welcome({ profile, invite, refresh }: { profile: Profile; invite
       <p className="muted">Signed in as {profile.email}</p>
       {invite ? <Form label="Accept invitation" onSave={async () => {
         const result = await request<{ workspace: string }>("redeem", { data: { invite } });
-        window.sessionStorage.removeItem("trial-tern-invitation");
         window.location.replace(route({ workspace: result.workspace }));
       }} />
         : profile.claimed ? <p>Ask a workspace administrator for an invitation. Open that link with this email.</p>

@@ -25,11 +25,12 @@ async function project(client: PoolClient, member: Member, value: unknown) {
   return projectId;
 }
 
-async function findExperiment(client: PoolClient, member: Member, value: unknown, lock: boolean) {
-  const experiment = id.parse(value);
+async function findExperiment(client: PoolClient, member: Member, input: Input, lock: boolean) {
+  const experiment = id.parse(input.experiment);
+  const projectId = id.parse(input.project);
   const { rows: [row] } = await client.query(
     `select e.id,e.project,e.revision from experiments e join projects p on p.id=e.project
-      where e.id=$1 and p.workspace=$2${lock ? " for update of e" : ""}`, [experiment, member.workspace]);
+      where e.id=$1 and p.workspace=$2 and e.project=$3${lock ? " for update of e" : ""}`, [experiment, member.workspace, projectId]);
   if (!row) throw new Problem(404, "Experiment not found.");
   return row as { id: string; project: string; revision: number };
 }
@@ -82,7 +83,7 @@ export async function savePlan(client: PoolClient, member: Member, input: Input)
   const target = await client.query("select 1 from members where workspace=$1 and uid=$2 and active and role in ('editor','admin')", [member.workspace, owner]);
   if (!target.rowCount) throw new Problem(400, "Select an active editor or administrator as owner.");
   if (input.experiment) {
-    const current = await findExperiment(client, member, input.experiment, true);
+    const current = await findExperiment(client, member, input, true);
     const previous = await revision(client, current.id, current.revision);
     requireOwner(member, previous.owner);
     if (revisionNumber.parse(input.revision) !== current.revision) throw new Problem(409, "The plan changed. Reopen the latest revision.");
@@ -101,7 +102,7 @@ export async function savePlan(client: PoolClient, member: Member, input: Input)
 }
 
 export async function reviewPlan(client: PoolClient, member: Member, action: string, input: Input) {
-  const exp = await findExperiment(client, member, input.experiment, true);
+  const exp = await findExperiment(client, member, input, true);
   if (revisionNumber.parse(input.revision) !== exp.revision) throw new Problem(409, "Review the latest revision before acting.");
   const plan = await revision(client, exp.id, exp.revision);
   const env = environment.parse(input.environment);
@@ -124,7 +125,7 @@ export async function reviewPlan(client: PoolClient, member: Member, action: str
 }
 
 export async function start(client: PoolClient, member: Member, input: Input) {
-  const exp = await findExperiment(client, member, input.experiment, true);
+  const exp = await findExperiment(client, member, input, true);
   const env = environment.parse(input.environment);
   const reason = text(1000).parse(input.reason);
   if (revisionNumber.parse(input.revision) !== exp.revision) throw new Problem(409, "The plan changed. Start the current revision.");
@@ -161,7 +162,7 @@ async function result(client: PoolClient, run: Run, plan: Plan) {
 }
 
 export async function detail(client: PoolClient, member: Member, input: Input) {
-  const exp = await findExperiment(client, member, input.experiment, false);
+  const exp = await findExperiment(client, member, input, false);
   const env = environment.parse(input.environment);
   const draft = await revision(client, exp.id, exp.revision);
   const { rows: runs } = await client.query<Run>(
@@ -183,7 +184,7 @@ const transitions: Record<string, { from: string[]; to: string; audit: string }>
 };
 
 export async function runAction(client: PoolClient, member: Member, action: string, input: Input) {
-  const exp = await findExperiment(client, member, input.experiment, true);
+  const exp = await findExperiment(client, member, input, true);
   const env = environment.parse(input.environment);
   const run = await selectedRun(client, exp.id, id.parse(input.run), env);
   const frozen = await revision(client, exp.id, run.revision);
@@ -227,7 +228,7 @@ function cell(value: unknown) {
 
 export async function exportRun(client: PoolClient, member: Member, input: Input) {
   if (member.role === "viewer") throw new Problem(403, "This role cannot export results.");
-  const exp = await findExperiment(client, member, input.experiment, false);
+  const exp = await findExperiment(client, member, input, false);
   const env = environment.parse(input.environment);
   const run = await selectedRun(client, exp.id, id.parse(input.run), env);
   const frozen = await revision(client, exp.id, run.revision);

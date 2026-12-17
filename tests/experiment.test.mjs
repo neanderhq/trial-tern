@@ -85,6 +85,7 @@ test("real PostgreSQL persists the plan, enforces attribution and reconciles rep
     await assert.rejects(transaction(client => membership(client, editor, fixture.isolated)), { status: 403 });
 
     const { project } = await mutate(createProject, editor, { name: "Fictional browser integration" });
+    const other = await mutate(createProject, editor, { name: "Fictional second project" });
     const context = { project, environment: "live" };
     const draft = await mutate(savePlan, editor, { ...context, plan });
     let scope = { ...context, ...draft, reason: "Fictional test" };
@@ -97,8 +98,19 @@ test("real PostgreSQL persists the plan, enforces attribution and reconciles rep
     scope = { ...scope, ...revised };
     await act(reviewPlan, editor, "submit", scope);
     await act(reviewPlan, reviewer, "approve", scope);
+    const wrongProject = { ...scope, project: other.project };
+    await assert.rejects(mutate(detail, reviewer, wrongProject), { status: 404 });
+    await assert.rejects(mutate(start, editor, wrongProject), { status: 404 });
+    await assert.rejects(mutate(savePlan, editor, { ...wrongProject, plan }), { status: 404 });
+    await assert.rejects(act(reviewPlan, reviewer, "approve", wrongProject), { status: 404 });
+    assert.equal((await mutate(detail, reviewer, scope)).runs.length, 0);
     const { run } = await mutate(start, editor, scope);
     await assert.rejects(mutate(start, editor, scope), { status: 409 });
+    await assert.rejects(act(runAction, editor, "stop", { ...wrongProject, run }), { status: 404 });
+    await assert.rejects(mutate(exportRun, reviewer, { ...wrongProject, run }), { status: 404 });
+    const untouched = await mutate(detail, reviewer, { ...scope, run });
+    assert.equal(untouched.run.state, "running");
+    assert.ok(!untouched.history.some(item => ["Stopped", "Exported CSV"].includes(item.action)));
     const live = await mutate(rotate, admin, context);
     const development = await mutate(rotate, admin, { ...context, environment: "development" });
     const input = { run, experiment: draft.experiment, subject: "synthetic-" + randomUUID() };

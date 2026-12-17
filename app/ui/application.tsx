@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { FlaskConical, Users, ClipboardList, ChartNoAxesColumn, Code, History } from "lucide-react";
 import { Button } from "./primitives/button";
 import { Input } from "./primitives/input";
 import { useCallback, useEffect, useState } from "react";
@@ -10,18 +10,18 @@ import { Badge, Field, Form, Mark } from "./controls";
 import { PlanForm, PlanOverview } from "./plan";
 import { Results } from "./results";
 import { Integration, RunControls, TeamPanel } from "./workflows";
+import { invitationPattern, readContinuation, returnPath, workspaceScope } from "../../lib/continuation";
 
 function readLocation() {
   const params = new URLSearchParams(window.location.search);
-  const next = URL.parse(params.get("continueUrl") ?? "");
-  if (next?.origin === window.location.origin && !params.has("entry")) {
-    const entry = next.searchParams.get("entry");
+  const next = params.has("oobCode")
+    ? readContinuation(params.get("continueUrl") ?? "", window.location.origin) : null;
+  if (next) {
+    for (const [key, value] of workspaceScope(next)) params.set(key, value);
+    const entry = next.get("entry");
     if (entry) params.set("entry", entry);
-  }
-  if (params.has("invite")) window.sessionStorage.setItem("trial-tern-invitation", params.get("invite")!);
-  if (params.get("entry") === "invite" && !params.has("invite")) {
-    const invite = window.sessionStorage.getItem("trial-tern-invitation");
-    if (invite) params.set("invite", invite);
+    const invite = next.get("invite");
+    if (entry === "invite" && invite && invitationPattern.test(invite)) params.set("invite", invite);
   }
   return params;
 }
@@ -47,15 +47,16 @@ export default function Application() {
   if (!params || profile === undefined) return <main id="content" className="auth"><p role="status">Opening Trial Tern…</p></main>;
   const invite = params.get("invite") ?? "";
   if (!profile || params.has("oobCode")) return <Auth params={params} next={signed => {
-    window.history.replaceState(null, "", route({ invite }));
-    setParams(new URLSearchParams(invite ? { invite } : {}));
+    const destination = returnPath(params);
+    window.history.replaceState(null, "", destination);
+    setParams(new URL(destination, window.location.origin).searchParams);
     setProfile(signed);
   }} />;
   if (invite || profile.workspaces.length === 0) return <Welcome profile={profile} invite={invite} refresh={load} />;
   const chosen = params.get("workspace");
   const workspace = chosen ? profile.workspaces.find(w => w.id === chosen) : profile.workspaces[0];
   if (!workspace) return <main id="content" className="auth"><section className="auth-card"><h1>Workspace unavailable</h1>
-    <p>You don’t have access to this workspace. Contact its administrator if you need access.</p><Link href="/">Back to your workspace</Link>
+    <p>You don’t have access to this workspace. Contact its administrator if you need access.</p><a href={route({})}>Back to your workspace</a>
   </section></main>;
   return <WorkspaceView workspace={workspace} profile={profile} params={params} />;
 }
@@ -88,7 +89,6 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
         experiment ? request<Detail>("detail", { query: { ...scope, experiment, ...(requestedRun ? { run: requestedRun } : {}) }, signal }) : null,
         selected && view === "register" && !experiment ? request<{ experiments: Entry[] }>("register", { query: scope, signal }) : null,
       ]);
-      if (item && selection && item.project !== selected) throw new ApiError(404, "This experiment is unavailable in the selected project.");
       if (signal?.aborted) return;
       setProjects(result.projects); setDetail(item); setTeam(people); setList(register?.experiments ?? []);
       setProject(item?.project ?? selected ?? ""); setError("");
@@ -121,7 +121,7 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
   }
   async function exportResults() {
     try {
-      const csv = await request<string>("export", { data: { workspace: workspace.id, experiment, environment, run: detail?.run?.id } });
+      const csv = await request<string>("export", { data: { workspace: workspace.id, project, experiment, environment, run: detail?.run?.id } });
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
       const a = document.createElement("a");
       a.href = url; a.download = "trial-tern-results.csv"; a.click();
@@ -137,8 +137,8 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
       <div className="top-inner">
         <a className="brand" href={back} data-nav-brand><Mark /><span>Trial Tern</span></a>
         <nav className="top-nav" aria-label="Workspace navigation">
-          <a href={back} aria-current={view !== "team" ? "page" : undefined}>Experiments</a>
-          <a href={route({ ...context, view: "team" })} aria-current={view === "team" ? "page" : undefined}>Team</a>
+          <a href={back} data-ui="destination" aria-current={view !== "team" ? "page" : undefined}><FlaskConical aria-hidden="true" />Experiments</a>
+          <a href={route({ ...context, view: "team" })} data-ui="destination" aria-current={view === "team" ? "page" : undefined}><Users aria-hidden="true" />Team</a>
         </nav>
         <details className="account" onKeyDown={event => {
           if (event.key === "Escape" && event.currentTarget.open) {
@@ -183,8 +183,11 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
             {workspace.role !== "viewer" && detail.run && view === "results" && <Button variant="outline" className="button" onClick={() => void exportResults()}>Export CSV</Button>}
           </div>
           <nav className="tabs" aria-label="Experiment sections">
-            {["plan", "results", "integration", "history"].map(tab => <a key={tab} href={link(tab, requestedRun ?? undefined)}
-              aria-current={view === tab ? "page" : undefined}>{tab[0].toUpperCase() + tab.slice(1)}</a>)}
+            {([
+              ["plan", "Plan", ClipboardList], ["results", "Results", ChartNoAxesColumn],
+              ["integration", "Integration", Code], ["history", "History", History],
+            ] as const).map(([tab, label, Icon]) => <a key={tab} href={link(tab, requestedRun ?? undefined)} data-ui="destination"
+              aria-current={view === tab ? "page" : undefined}><Icon aria-hidden="true" />{label}</a>)}
           </nav>
           {detail.runs.length > 1 && view !== "plan" && <div className="run-select"><Field label="Run"><select value={detail.run?.id ?? ""}
             onChange={event => window.location.assign(link(view, event.target.value))}>

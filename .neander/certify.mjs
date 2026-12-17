@@ -106,16 +106,17 @@ async function waitForLink(read, address, matches) {
   assert.fail("The expected origin-scoped message did not arrive");
 }
 
-function actionCode(link, entry, mode) {
+function actionCode(link, entry, mode, invite) {
   const action = URL.parse(link.searchParams.get("link") ?? "") ?? link;
   const next = URL.parse(action.searchParams.get("continueUrl") ?? "") ?? action;
   if (next.origin === origin && next.searchParams.get("entry") === entry
+    && (!invite || next.searchParams.get("invite") === invite)
     && action.searchParams.get("mode") === mode) return action.searchParams.get("oobCode");
 }
 
 async function emailSignIn(actor, entry, mail, invite, requested = false) {
   if (!requested) await app("send-link", { data: { email: actor.email, entry, ...(invite ? { invite } : {}) } });
-  const code = await waitForLink(mail, actor.email, link => actionCode(link, entry, "signIn"));
+  const code = await waitForLink(mail, actor.email, link => actionCode(link, entry, "signIn", invite));
   const identity = await app("sign-in", { actor, data: { email: actor.email, method: "link", code } });
   assert.equal(identity.email, actor.email);
   assert.ok(actor.cookie);
@@ -218,7 +219,18 @@ const proof = await withEditor(async (editor, editorMail) => {
   assert.ok(saved.history.some(item => item.action === "Approved" && item.revision === draft.revision));
   const csv = await app("export", { actor: editor, csv: true, data: { ...scope, run } });
   assert.ok(csv.includes(plan.title) && csv.includes("Retest") && !csv.includes(input.subject));
-  assert.ok((await detail()).history.some(item => item.action === "Exported CSV"));
+  const signedOut = await app("sign-out", { actor: editor, data: {} });
+  assert.equal(signedOut.signedIn, false);
+  await app("sign-in", { actor: editor, data: { email: editor.email, password: recoveredPassword } });
+  // This is a fresh app session. A runtime restart requires separate platform evidence.
+  const reopened = await detail();
+  assert.equal(reopened.draft.plan.title, plan.title);
+  assert.equal(reopened.draft.revision, draft.revision);
+  assert.equal(reopened.run.decision.recommendation, saved.run.decision.recommendation);
+  assert.equal(reopened.results.cutoff, saved.results.cutoff);
+  assert.deepEqual(reopened.results.exposed, saved.results.exposed);
+  assert.deepEqual(reopened.results.primary.counts, saved.results.primary.counts);
+  assert.ok(reopened.history.some(item => item.action === "Exported CSV"));
   await app("revoke-member", { actor: publisher, data: { workspace, uid: (await app("profile", { actor: editor })).uid } });
   await app("projects", { actor: editor, query: { workspace }, status: 403 });
   return { project, run, invitation };
@@ -227,5 +239,5 @@ const proof = await withEditor(async (editor, editorMail) => {
 await writeFile(process.argv[2], JSON.stringify({
   auth: { status: "passed", reference: "Verified managed publisher claimed once; distinct intended invitee redeemed once, recovered password and was revoked." },
   email: { status: "passed", reference: "Received the managed sender invitation for this origin in the intended test inbox and redeemed its link. Invitation " + proof.invitation },
-  database: { status: "passed", reference: "Invited editor’s project, approved plan, exposure, conversion, stopped result, decision and audited CSV persisted across separate requests. Run " + proof.run },
+  database: { status: "passed", reference: "Invited editor’s project, approved plan, exposure, conversion, stopped result, decision and audited CSV reopened in a fresh session. Runtime restart was not exercised. Run " + proof.run },
 }));

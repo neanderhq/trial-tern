@@ -1,15 +1,16 @@
 import { z } from "zod";
+import { invitationPattern } from "../../../../lib/continuation";
 import { transaction } from "../../../../server/db";
 import { claim, invite, manageTeam, membership, profile, redeem, team, type Input } from "../../../../server/workspace";
 import { cookieToken, emailSchema, origin, sendLink, session, setPassword, signIn, updatePassword, verify } from "../../../../server/identity";
 import { createProject, detail, exportRun, projects, register, reviewPlan, rotate, runAction, savePlan, start } from "../../../../server/experiment";
 import { baseline, evaluate, ingest, runtimeScope, sampleScope } from "../../../../server/runtime";
-import { hash, id, Problem, text } from "../../../../server/model";
+import { id, Problem, text } from "../../../../server/model";
 
 export const dynamic = "force-dynamic";
 const inputSchema = z.record(z.string(), z.unknown());
 const password = z.string().min(12).max(128);
-const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const token = z.string().regex(invitationPattern);
 type Parameters = { params: Promise<{ action: string }> };
 const reads = new Set(["profile", "projects", "register", "detail", "team"]);
 const cache = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
@@ -55,7 +56,8 @@ async function dispatch(request: Request, action: string) {
   if (action === "send-link") {
     const email = emailSchema.parse(input.email);
     const entry = z.enum(["setup", "invite", "signin", "reset"]).parse(input.entry);
-    return json(await sendLink(email, entry, entry === "invite" ? hash(token.parse(input.invite)) : undefined));
+    const continuation = z.string().max(2048).optional().parse(input.continueUrl);
+    return json(await sendLink(email, entry, entry === "invite" ? token.parse(input.invite) : undefined, continuation));
   }
   if (action === "sign-in") {
     const byLink = input.method === "link";

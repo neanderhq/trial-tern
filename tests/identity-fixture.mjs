@@ -27,10 +27,16 @@ globalThis.fetch = async function (input, options) {
     if (url.pathname.endsWith(":signInWithPassword") && account === accounts[0] && payload.password === "Fictional only 123!") {
       return Response.json({ idToken: account.token, localId: account.uid });
     }
-    if (url.pathname.endsWith(":sendOobCode") && payload.requestType === "EMAIL_SIGNIN" && account === accounts[1]) {
-      return Response.json({ email: account.email });
+    if (url.pathname.endsWith(":sendOobCode") && payload.requestType === "EMAIL_SIGNIN") {
+      const callback = new URL("/", process.env.TRIAL_TERN_ORIGIN);
+      callback.searchParams.set("oobCode", "fictional-verification-" + account.uid);
+      callback.searchParams.set("continueUrl", payload.continueUrl);
+      const recorded = await baseFetch(new URL("/identity-action", process.env.AWS_ENDPOINT_URL), {
+        method: "POST", body: JSON.stringify({ email: account.email, href: callback.href }),
+      });
+      return Response.json({ email: account.email }, { status: recorded.ok ? 200 : 500 });
     }
-    if (url.pathname.endsWith(":signInWithEmailLink") && account === accounts[1] && payload.oobCode === "fictional-invite-verification") {
+    if (url.pathname.endsWith(":signInWithEmailLink") && payload.oobCode === "fictional-verification-" + account.uid) {
       return Response.json({ idToken: account.token, localId: account.uid });
     }
   }
