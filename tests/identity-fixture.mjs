@@ -1,4 +1,18 @@
 // Loaded only into the isolated browser-test subprocess. No app runtime switch.
+import { registerHooks } from "node:module";
+
+const adapter = process.env.TRIAL_TERN_TEST_ADAPTER_PATH;
+if (adapter) {
+  registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "./publisher.cjs" && context.parentURL === "file:///run/secrets/publisher.cjs") {
+        return next(adapter, context);
+      }
+      return next(specifier, context);
+    },
+  });
+}
+
 const baseFetch = globalThis.fetch;
 const project = "local-fixture";
 const tenant = "local-fixture-tenant";
@@ -15,6 +29,16 @@ const accounts = [
 
 globalThis.fetch = async function (input, options) {
   const url = new URL(input instanceof Request ? input.url : input);
+  if (url.href === process.env.NEANDER_AUTH_FIRST_PUBLISHER_URL && process.env.TRIAL_TERN_TEST_PUBLISHER) {
+    if (options.method !== "POST" || options.redirect !== "error"
+      || new Headers(options.headers).get("authorization") !== "Bearer fictional-workload-token") {
+      return new Response(null, { status: 403 });
+    }
+    const recorded = await baseFetch(new URL("/publisher-path", process.env.AWS_ENDPOINT_URL), {
+      method: "POST", body: JSON.stringify({ path: "google", endpoint: url.href }),
+    });
+    return Response.json({ email: accounts[0].email }, { status: recorded.ok ? 200 : 500 });
+  }
   if (url.origin !== "https://identitytoolkit.googleapis.com" || url.searchParams.get("key") !== "fictional-key") {
     return baseFetch(input, options);
   }

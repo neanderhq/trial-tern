@@ -10,6 +10,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { freePort, waitReady } from "./test-server.mjs";
 import { disposableDatabase } from "./disposable-db.mjs";
 import { seed, fixture } from "./seed.mjs";
+import { verifyPublisher } from "../tests/publisher-journey.mjs";
 
 const gallery = process.argv.includes("--gallery");
 const image = gallery ? undefined : process.env.NEANDER_TEMPLATE_IMAGE;
@@ -18,21 +19,30 @@ const port = await freePort();
 const origin = `http://127.0.0.1:${port}`;
 const runtimeName = "trial-tern-" + randomUUID();
 const fixtureModule = resolve("tests/identity-fixture.mjs");
+const fixtureAdapter = resolve("tests/publisher-adapter.cjs");
 const postgres = await disposableDatabase();
 let server;
 let browser;
 let container = false;
 const sent = [];
 const identityActions = [];
+const publisherCalls = [];
 const ses = createServer(async (request, response) => {
-  if (request.method !== "POST" || !["/v2/email/outbound-emails", "/identity-action"].includes(request.url)) {
+  const url = new URL(request.url, "http://127.0.0.1");
+  if (request.method === "GET" && url.pathname === "/computeMetadata/v1/instance/service-accounts/default/identity"
+    && request.headers["metadata-flavor"] === "Google") {
+    publisherCalls.push({ path: "metadata", audience: url.searchParams.get("audience") });
+    response.writeHead(200, { "Metadata-Flavor": "Google" }).end("fictional-workload-token");
+    return;
+  }
+  if (request.method !== "POST" || !["/v2/email/outbound-emails", "/identity-action", "/publisher-path"].includes(url.pathname)) {
     response.writeHead(404).end();
     return;
   }
   let body = "";
   for await (const chunk of request) body += chunk;
-  if (request.url === "/identity-action") {
-    identityActions.push(JSON.parse(body));
+  if (url.pathname === "/identity-action" || url.pathname === "/publisher-path") {
+    (url.pathname === "/identity-action" ? identityActions : publisherCalls).push(JSON.parse(body));
     response.writeHead(204).end();
     return;
   }
@@ -41,7 +51,7 @@ const ses = createServer(async (request, response) => {
 });
 let sesPort;
 
-async function start() {
+async function start(overrides = {}, withAdapter = false) {
   const settings = {
     DATABASE_URL: postgres.url, TRIAL_TERN_ORIGIN: origin, PORT: String(port), HOSTNAME: "127.0.0.1",
     NEANDER_AUTH_PROJECT_ID: "local-fixture", NEANDER_AUTH_TENANT_ID: "local-fixture-tenant",
@@ -49,16 +59,21 @@ async function start() {
     AWS_REGION: "us-east-1", AWS_ACCESS_KEY_ID: "fictional-ses-key", AWS_SECRET_ACCESS_KEY: "fictional-ses-secret",
     AWS_SES_CONFIGURATION_SET: "fictional-invites", AWS_ENDPOINT_URL: `http://127.0.0.1:${sesPort}`,
     NODE_OPTIONS: "--import=" + (image ? "/fixture.mjs" : fixtureModule),
+    ...overrides,
   };
   if (image) {
     execFileSync("docker", ["run", "--detach", "--name", runtimeName, "--network", "host",
       "--mount", `type=bind,src=${fixtureModule},dst=/fixture.mjs,readonly`,
-      ...Object.keys(settings).flatMap(name => ["--env", name]), image], {
+      ...(withAdapter ? ["--mount", `type=bind,src=${fixtureAdapter},dst=/run/secrets/publisher.cjs,readonly`] : []),
+      ...Object.keys(settings).filter(name => settings[name] !== undefined).flatMap(name => ["--env", name]), image], {
       env: { ...process.env, ...settings }, stdio: "pipe",
     });
     container = true;
   } else {
-    server = spawn(process.execPath, [".next/standalone/server.js"], { env: { ...process.env, ...settings }, stdio: "inherit" });
+    server = spawn(process.execPath, [".next/standalone/server.js"], {
+      env: { ...process.env, ...settings, TRIAL_TERN_TEST_ADAPTER_PATH: withAdapter ? fixtureAdapter : undefined },
+      stdio: "inherit",
+    });
   }
   await waitReady(origin, () => server ? server.exitCode !== null : false);
 }
@@ -81,6 +96,12 @@ try {
   await once(ses, "listening");
   sesPort = ses.address().port;
   postgres.migrate();
+  if (!gallery) {
+    await verifyPublisher({
+      origin, database: postgres.url, start, stop, actions: identityActions, calls: publisherCalls,
+      metadataHost: `127.0.0.1:${sesPort}`,
+    });
+  }
   await seed(postgres.url);
   await start();
   assert.deepEqual(await (await fetch(origin + "/api/health")).json(), { status: "ok" });

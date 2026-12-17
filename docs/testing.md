@@ -15,6 +15,12 @@ The disposable database helper restores its PostgreSQL binary symlinks when inst
 
 The managed Identity Platform REST sender is in `server/identity.ts`. Sign-in messages use `EMAIL_SIGNIN`; recovery uses `PASSWORD_RESET` with the configured absolute application origin. Provider template presentation is configured by the managed tenant. The application invitation’s matched text and HTML are in `server/mail.ts` and use the provisioned SES sender and configuration set. Activity, review and decision history stay inside the app.
 
+The production suite exercises first-publisher setup on a blank database with
+fictional identities. It checks the mounted adapter in app-pass mode, the
+workload token in explicit Google mode and with the mode omitted, and rejection
+of invalid modes, bindings and publisher identities. A staging owner Publish
+and republish separately verify the managed worker and persistence.
+
 Run the gallery after a UI change. Inspect the ordered captures at full width and representative thumbnail scale. Keep contact addresses and fixture names fictional.
 
 Published database certification reads the saved experiment, decision and export
