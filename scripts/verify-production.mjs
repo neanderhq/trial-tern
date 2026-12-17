@@ -212,6 +212,11 @@ try {
         await page.getByRole("heading", { name: "First project checklist", exact: true }).waitFor();
         await activeDestination(workspaceNav, "Experiments");
         await activeDestination(experimentNav, section);
+        if (section === "Results") {
+          await expect(page.getByRole("button", { name: "Export CSV" })).toHaveCSS("background-image", "none");
+          await expect(experimentNav.getByRole("link", { name: "Plan", exact: true }).locator("svg"))
+            .not.toHaveCSS("color", "rgb(29, 78, 216)");
+        }
         await inspect(section, width, height);
       }
       await page.goto(origin + base);
@@ -275,6 +280,30 @@ try {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Record decision" })).toBeFocused();
     await page.screenshot({ path: directory + "/stopped-keyboard.png", fullPage: true });
+    await page.getByRole("button", { name: "Record decision" }).click();
+    const decisionDialog = page.getByRole("dialog", { name: "Record decision" });
+    await decisionDialog.getByLabel("Recommendation").selectOption("Retest");
+    await decisionDialog.getByLabel("Reason").fill("Collect a larger fictional sample.");
+    await decisionDialog.getByRole("button", { name: "Save recommendation" }).click();
+    await expect(page.getByText("Retest · Collect a larger fictional sample.")).toBeVisible();
+    await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export CSV" }).click()]);
+    await expect(page.getByText("Results exported.", { exact: true })).toBeVisible();
+
+    async function readExperiment(target, address) {
+      const { searchParams } = new URL(address);
+      searchParams.set("environment", searchParams.get("env"));
+      const response = await target.request.get(origin + "/api/trial/detail?" + searchParams);
+      assert.equal(response.status(), 200);
+      return response.json();
+    }
+    const savedRun = await readExperiment(page, stoppedRunUrl);
+    assert.equal(savedRun.run.state, "stopped");
+    assert.equal(savedRun.run.decision.recommendation, "Retest");
+    assert.equal(savedRun.run.decision.cutoff, savedRun.results.cutoff);
+    assert.equal(savedRun.results.exposed.reduce((total, count) => total + count, 0), 1);
+    assert.equal(savedRun.results.primary.counts.reduce((total, count) => total + count, 0), 1);
+    assert.ok(savedRun.history.some(event =>
+      event.action === "Exported CSV" && event.run === savedRun.run.id && event.reason === savedRun.results.cutoff));
 
     await workspaceNav.getByRole("link", { name: "Team" }).click();
     await page.getByLabel("Email", { exact: true }).fill("invited@alderline.example");
@@ -294,6 +323,8 @@ try {
     });
     assert.equal((await redeem(page)).status(), 403);
     const editor = await browser.newContext({ viewport: { width: 375, height: 812 } });
+    let editorDraftUrl;
+    let savedDraft;
     try {
       const entry = await editor.newPage();
       await entry.goto(invitation.href);
@@ -317,12 +348,30 @@ try {
       await callback.reload();
       await draft.waitFor();
       await expect(callback.getByRole("paragraph").filter({ hasText: /^A shorter checklist helps a fictional team\.$/ })).toBeVisible();
+      editorDraftUrl = callback.url();
+      savedDraft = await readExperiment(callback, editorDraftUrl);
+      assert.equal(savedDraft.run, null);
     } finally { await editor.close(); }
 
     await stop();
     await postgres.restart();
     await seed(postgres.url);
     await start();
+    const reopenedEditor = await browser.newContext();
+    try {
+      const signedOut = await reopenedEditor.newPage();
+      await signedOut.goto(editorDraftUrl);
+      const action = await requestVerification(signedOut, "invited@alderline.example");
+      const callback = await reopenedEditor.newPage();
+      await callback.goto(action);
+      await verifyIdentity(callback, "invited@alderline.example");
+      await callback.getByRole("heading", { name: "Invited editor’s fictional draft" }).waitFor();
+      assert.equal(callback.url(), editorDraftUrl);
+      assert.deepEqual(await readExperiment(callback, editorDraftUrl), savedDraft);
+
+      const reopenedRun = await readExperiment(callback, stoppedRunUrl);
+      assert.deepEqual(reopenedRun, savedRun);
+    } finally { await reopenedEditor.close(); }
     await page.goto(stoppedRunUrl);
     await page.getByRole("heading", { name: "Decision and rollout" }).waitFor();
     const outcome = page.getByRole("region", { name: "Primary outcome by variant" });

@@ -23,8 +23,11 @@ and republish separately verify the managed worker and persistence.
 
 Run the gallery after a UI change. Inspect the ordered captures at full width and representative thumbnail scale. Keep contact addresses and fixture names fictional.
 
-Published database certification reads the saved experiment, decision and export
-history after a fresh sign-in. For hosted restart acceptance, record those values
+The standalone suite restarts the app and disposable database, then verifies
+the Editor's draft and stopped result, including the logged export, in a fresh
+Editor session. Published database certification compares the stopped result,
+decision and export history after a fresh sign-in.
+For hosted restart acceptance, record those values
 and the running image digest, have the platform restart that same disposable
 deployment while retaining its database and tenant, then sign in again and match
 the cutoff, counts, decision and export history. Record the platform restart

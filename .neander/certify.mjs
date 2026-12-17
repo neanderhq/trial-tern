@@ -219,18 +219,21 @@ const proof = await withEditor(async (editor, editorMail) => {
   assert.ok(saved.history.some(item => item.action === "Approved" && item.revision === draft.revision));
   const csv = await app("export", { actor: editor, csv: true, data: { ...scope, run } });
   assert.ok(csv.includes(plan.title) && csv.includes("Retest") && !csv.includes(input.subject));
+  const afterExport = await detail();
+  assert.equal(afterExport.draft.plan.title, plan.title);
+  assert.equal(afterExport.draft.revision, draft.revision);
+  assert.equal(afterExport.run.state, "stopped");
+  assert.deepEqual(afterExport.run.decision, saved.run.decision);
+  assert.equal(afterExport.run.decision.cutoff, afterExport.results.cutoff);
+  assert.deepEqual(afterExport.results, saved.results);
+  assert.ok(afterExport.history.some(item =>
+    item.action === "Exported CSV" && item.run === run && item.reason === afterExport.results.cutoff));
   const signedOut = await app("sign-out", { actor: editor, data: {} });
   assert.equal(signedOut.signedIn, false);
   await app("sign-in", { actor: editor, data: { email: editor.email, password: recoveredPassword } });
   // This is a fresh app session. A runtime restart requires separate platform evidence.
   const reopened = await detail();
-  assert.equal(reopened.draft.plan.title, plan.title);
-  assert.equal(reopened.draft.revision, draft.revision);
-  assert.equal(reopened.run.decision.recommendation, saved.run.decision.recommendation);
-  assert.equal(reopened.results.cutoff, saved.results.cutoff);
-  assert.deepEqual(reopened.results.exposed, saved.results.exposed);
-  assert.deepEqual(reopened.results.primary.counts, saved.results.primary.counts);
-  assert.ok(reopened.history.some(item => item.action === "Exported CSV"));
+  assert.deepEqual(reopened, afterExport);
   await app("revoke-member", { actor: publisher, data: { workspace, uid: (await app("profile", { actor: editor })).uid } });
   await app("projects", { actor: editor, query: { workspace }, status: 403 });
   return { project, run, invitation };
