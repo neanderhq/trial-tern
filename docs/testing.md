@@ -11,6 +11,8 @@
 
 Local tests do not certify provider delivery, managed Preview or Publish.
 
+The disposable database helper restores its PostgreSQL binary symlinks when installed with lifecycle scripts disabled. The database restart check waits for pooled clients to disconnect before taking the fixture down.
+
 The managed Identity Platform REST sender is in `server/identity.ts`. Sign-in messages use `EMAIL_SIGNIN`; recovery uses `PASSWORD_RESET` with the configured absolute application origin. Provider template presentation is configured by the managed tenant. The application invitation’s matched text and HTML are in `server/mail.ts` and use the provisioned SES sender and configuration set. Activity, review and decision history stay inside the app.
 
 Run the gallery after a UI change. Inspect the ordered captures at full width and representative thumbnail scale. Keep contact addresses and fixture names fictional.

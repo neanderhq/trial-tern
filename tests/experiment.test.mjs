@@ -57,6 +57,21 @@ test("fixed-horizon results, zero denominators and email alternatives", () => {
 test("real PostgreSQL persists the plan, enforces attribution and reconciles repeatable seed", { timeout: 90000 }, async () => {
   const local = await disposableDatabase();
   process.env.DATABASE_URL = local.url;
+  const pool = db();
+  const sockets = new Map();
+  pool.on("connect", client => {
+    sockets.set(client, new Promise(resolve => {
+      client.once("end", () => {
+        sockets.delete(client);
+        resolve();
+      });
+    }));
+  });
+  async function closePool() {
+    // Pool.end() can resolve before idle clients finish their wire shutdown.
+    if (!pool.ended) await pool.end();
+    await Promise.all(sockets.values());
+  }
   const mutate = (fn, actor, data) => transaction(client => fn(client, actor, data));
   const act = (fn, actor, action, data) => transaction(client => fn(client, actor, action, data));
   try {
@@ -134,7 +149,7 @@ test("real PostgreSQL persists the plan, enforces attribution and reconciles rep
     assert.ok(csv.includes(`"'=1+1, équipe <test>"`) && csv.includes("Retest"));
     assert.ok(!csv.includes(input.subject) && !csv.includes(rotated.credential));
 
-    await db().end();
+    await closePool();
     await local.restart();
     await seed(local.url);
     const { Client } = (await import("pg")).default;
@@ -145,7 +160,7 @@ test("real PostgreSQL persists the plan, enforces attribution and reconciles rep
       assert.equal((await readback.query("select count(*)::int n from events")).rows[0].n, 50004);
     } finally { await readback.end(); }
   } finally {
-    if (!db().ended) await db().end();
-    await local.close();
+    try { await closePool(); }
+    finally { await local.close(); }
   }
 });

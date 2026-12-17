@@ -13,6 +13,8 @@ export async function disposableDatabase() {
   const pg = new EmbeddedPostgres({
     databaseDir: join(directory, "database"), port, user: "trial_tern", password,
     persistent: true, authMethod: "scram-sha-256",
+    // The gallery runner installs locked packages with lifecycle scripts disabled.
+    autoRehydrateSymlinks: true,
     initdbFlags: ["--no-locale"], postgresFlags: ["-h", "127.0.0.1", "-k", directory],
     onLog: () => {}, onError: error => { console.error(String(error)); },
   });
