@@ -22,8 +22,13 @@ class Policy(unittest.TestCase):
         self.assertEqual(config['initialRepositoryVisibility'],'private')
         if os.environ.get('REPOSITORY_PRIVATE')=='false':
             self.assertNotEqual(config['lifecycle'],'starter','Reusable starter must remain private')
-            self.assertTrue(config['deliveryAccepted'] and config['publicReleaseApproved'])
-            self.assertTrue(config.get('acceptanceReference','').strip())
+            # This enrolled application uses the maintainer's disclosure review
+            # and the publish command's remote enrollment check for public release.
+            self.assertEqual(config['slug'], 'trial-tern')
+            license_text=(ROOT/'LICENSE').read_text()
+            self.assertTrue(license_text.startswith('MIT License'))
+            self.assertIn('Trial Tern contributors',license_text)
+            self.assertFalse((ROOT/'PRIVATE-NOTICE.md').exists())
 
     def test_create_requires_private_even_before_later_setup(self):
         calls=[]

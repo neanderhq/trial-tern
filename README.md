@@ -1,97 +1,67 @@
-# Neander App Starter
+# Trial Tern
 
-Private GitHub template for new Neander projects.
-The starting source is a minimal Next.js/React/TypeScript shell and health route.
+Trial Tern is an invite-only workspace for in-product A/B experiments. A growth team can agree on a plan, connect one product interaction, check the result, and record the rollout recommendation.
 
-## Development
+## Run and verify
 
-Use Node **24.22.3** and pnpm **11.18.0** (`mise.toml`).
+Use Node **24.22.3** and pnpm **11.18.0**. Trial Tern publishes through the Neander Compose v2 contract with provisioned PostgreSQL, Identity Platform and SES. Store local environment values in ignored files. Use a disposable database for development and testing.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev
-```
-
-Open http://localhost:3000. Application source is in `app/`; the display name is in
-`project.json`. No credentials or external services are needed for the shell.
-Put real local environment values in ignored `.env.local`.
-
-## Checks
-
-```sh
 pnpm verify
-pnpm audit --prod --audit-level high
-pnpm exec playwright install chromium
-docker build -f .neander/Dockerfile -t neander-app-starter:ci .
-python3 scripts/test_entrypoint.py
+pnpm exec playwright install --with-deps chromium
 pnpm test:production
+pnpm gallery
 ```
 
-CI runs `policy`, `app` and `production` on pull requests and main pushes. These
-cover types, lint, the health contract, repository policy, production build,
-container entrypoint and browser smoke tests. See [coverage](docs/testing.md).
-Add tests for application behavior as it is implemented.
+Run `pnpm build` before `pnpm test:production`. The browser check uses a disposable PostgreSQL instance and fictional Identity Platform responses. If `NEANDER_TEMPLATE_IMAGE` is provided, it tests that Docker image. The gallery command builds and starts the standalone server with those fixtures, then writes the declared PNG files to `.neander/screenshots/`.
 
-The runtime OS comes from the digest-pinned `NEANDER_RUNTIME_BASE` default in
-`.neander/Dockerfile`, declared as the `alpine-3-24` profile in
-`.neander/runtime-base.json`. Node **24.22.3** is copied from the separately pinned
-build stage. Distro security updates and required native libraries are installed
-without per-advisory package floors; npm, pnpm and Yarn stay in the build stage.
-The runtime keeps UID/GID 1000, the literal environment-bundle entrypoint and the
-same app command. Docker Dependabot proposes weekly pin updates for review.
+For local manual work with a managed test environment, export the values in `.env.example`, run `pnpm migrate`, optionally run `pnpm seed`, then `pnpm dev`. The fictional seed adds a separate workspace and 50,000 events. Repeat runs preserve saved records. Seed only a disposable workspace. A first-use check starts with a migrated, blank database.
 
-For template onboarding, report `runtime_base_profile: alpine-3-24` with the
-repository's Node version and database profile. The private publisher selects
-the maintained OS digest from its trusted policy, rebuilds without cached layers,
-verifies app behavior and scans the saved image IDs before publication. The
-generated pin remains the default for ordinary local builds and user republish.
-Run `docker build --no-cache ...` when verifying security maintenance locally.
-Existing clones adopt this recipe through their own reviewed changes; starter
-maintenance does not release them or change an existing registered image.
+## Workspace workflow
 
-## Deployment and contributions
+1. Open the Neander deployment and use **Set up as publisher**. Redeem the managed email link with the same verified address used to publish. The first verified publisher can claim the workspace once.
+2. On **Team**, invite an Editor or Reviewer with their work address. The intended invitee opens the link, verifies their email and accepts the invitation. To retry delivery, reissue the invitation in the workspace. A fresh link revokes the earlier one.
+3. Create a project and draft the plan. Development and Staging permit instrumentation without a second reviewer. For Live, submit the revision for independent review and start it explicitly after approval. Any edits create a new revision.
+4. Use **Integration** to connect a server-side environment key. Run the browser sample in Development to evaluate, confirm rendered exposure, then record a conversion.
+5. Use **Results** for exposure counts, conversion rates, lift, the 95% interval, and quality warnings. Review fixed-horizon results after stopping. Record Ship, Hold, or Retest and track external release separately. CSV contains aggregate results and the cutoff.
 
-`.neander/compose.yaml` and `.neander/Dockerfile` define normal Neander Publish.
-Work in feature branches and submit PRs; `main` requires passing CI and resolved
-review conversations. Independent, code-owner and last-push approvals are not
-required. Neander's current Publish flow can push to `main`, so verify it works
-from a verified main revision without bypassing branch protection.
+## Server-side sample
 
-This repository remains private. Public release is a maintainer action after
-acceptance; see [release procedure](docs/acceptance.md).
+Download `public/integration/trial-tern.mjs` or copy the integration from the selected experiment. Keep the credential on the product server and use an opaque, stable subject ID. Select the currently intended run and supply `off: false` explicitly when ready to evaluate.
 
-## Layout
+```js
+import { trialTern } from "./trial-tern.mjs";
 
-- `app/`: framework shell and `/api/health`.
-- `.github/`: CI, CODEOWNERS and PR checklist.
-- `.neander/`: deployment recipe, Dockerfile and entrypoint.
-- `scripts/`, `tests/`: verification and repository setup tools.
-- `docs/`: technical setup, verification and source provenance.
+const sample = trialTern({
+  origin: process.env.TRIAL_TERN_ORIGIN,
+  credential: process.env.TRIAL_TERN_ENV_KEY,
+  experiment: process.env.TRIAL_TERN_EXPERIMENT_ID,
+  run: process.env.TRIAL_TERN_RUN_ID,
+  off: process.env.PROJECT_CHECKLIST_EXPERIMENT !== "on",
+});
 
-Third-party packages retain their licenses. No open-source license is supplied
-for this private repository; review licensing before public release. Source
-provenance is recorded in [starter-provenance.json](docs/starter-provenance.json).
+const assignment = await sample.evaluate(opaqueAccountId);
+// Render baseline when assignment.enabled is false.
+// Otherwise render the variant matching assignment.arm.
 
-## Create a private project
+// Call on your server after the browser confirms that it rendered the variant.
+const exposed = await sample.exposure(opaqueAccountId, assignment.receipt, exposureEventId);
 
-From this starter checkout, a maintainer with GitHub access and a configured Git
-identity runs:
-
-```sh
-python3 scripts/repository.py create \
-  --repo neanderhq/your-project \
-  --title 'Your Project'
+// Call on your server after the declared conversion actually happens.
+if (exposed && projectWasCreated) {
+  await sample.outcome(opaqueAccountId, assignment.receipt, conversionEventId, "first_project_created");
+}
 ```
 
-The tool creates a private repository, initializes its name/provenance and applies
-required CI and branch settings with zero required approvals. CODEOWNERS contains
-no owner rules, so new clone PRs do not automatically request anyone's review.
-Setup rejects active CODEOWNERS rules. The tool does not invite collaborators.
-Verify green CI and the intended account's Neander repository access before handoff. See
-[technical kickoff](docs/kickoff.md). The reusable starter itself stays private.
+Reuse an event ID when retrying the same event. Use a new ID for a separate event. The receiver requires committed exposure before conversion and enforces one counted exposure and one counted outcome per configured metric for each subject. After resume, evaluate again for a fresh receipt. Credential rotation revokes the previous key. Pause and stop fence existing receipts and future evaluations return baseline. A variant previously rendered on a client stays visible until that client updates.
 
-Clone Lab onboarding passes `--clone-lab` to enable the shared required Codex
-review and GitHub auto-merge after the initial commit and branch protections are
-in place. Run the command with an organization account that can set repository
-properties. If enrollment fails after creation, inspect the existing project
-and use `protect --repo OWNER/NAME --clone-lab` to finish setup.
+## Managed verification
+
+The isolated certifier `.neander/certify.mjs` uses the staging origin and publisher mailbox supplied by the runner. It uses a second disposable test mailbox for the invited Editor, confirms the actual invitation and verification links, recovers the Editor password, and checks saved results, export history and access revocation. Staging provider calls and the runtime certificate run through the hosted workflow.
+
+For manual staging acceptance, have the verified owner publish a fresh project through Neander and record the deployed revision. Run the workspace workflow above with separate synthetic actors. Capture the invitation sent through SES and the provider-managed sign-in and password reset messages. Check both inbox routes, link redemption, expiry and reissue. Inspect desktop/mobile rendering with images off, compare the HTML and plaintext invitation, then restart the app and reopen the saved data. Check the seeded and blank projects separately. Verify preview separately when managed Auth and the publisher identity binding are available before Publish.
+
+Trial Tern uses source-owned shadcn/ui New York primitives with a neutral light theme, Lucide icons, and the shared blue primary-action gradient. Selected workspace and experiment destinations use a muted blue background and blue icon. The product’s main job is experiment review and interpretation. It uses a register and results-oriented details rather than a CRM or issue-tracker layout.
+
+Application source is MIT-licensed. Third-party packages and shadcn/ui components retain their respective licenses. See [acceptance and public release](docs/acceptance.md) and [starter provenance](docs/starter-provenance.json).

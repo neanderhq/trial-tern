@@ -1,18 +1,34 @@
-# Verification coverage
+# Verification
 
-| Check | What it establishes |
+| Check | Coverage |
 | --- | --- |
-| TypeScript and ESLint | Framework code/type/style checks |
-| Health unit test | Public JSON health contract without credentials |
-| Repository operator tests | Private creation payload; required checks/reviews; publication rejection for changed SHA, absent acceptance or a newer failed CI attempt |
-| Production image test | Real Docker build, non-root entrypoint literal values, HTTP health/404/static assets, rendered shell, container restart and390px overflow smoke |
+| `pnpm verify` | Types, lint, product and repository tests, and production build |
+| `pnpm test` | Disposable PostgreSQL migration, 50,000 repeatable synthetic events, revision approval, access boundaries, sticky allocation, idempotency, result math, controls, CSV and restart |
+| `REPOSITORY_PRIVATE=false pnpm test:policy` | License and release policy for this enrolled application |
+| `pnpm test:production` | Built server with fictional identity and seeded PostgreSQL, responsive experiment pages, axe, keyboard dialog and reopen after restart |
+| `pnpm gallery` | Workspace and outcome captures from the built app |
+| `.neander/certify.mjs` | Actual managed auth, invitation inbox delivery, and saved staging experiment workflow |
 
-No authentication, database, business behavior, multi-user/company authorization,
-backup/recovery or product-specific mobile usability is implemented or certified.
-Add feature tests as the approved scope is implemented. There are no fake tests
-claiming those requirements pass. Browser artifacts are synthetic shell captures.
+Local tests do not certify provider delivery, managed Preview or Publish.
 
-CI uses Linux/amd64 GitHub-hosted runners and read-only repository permissions.
-No private publisher, cloud credentials or real email/service accounts are used.
-Local container tests prove local behavior; CI validates native Linux/amd64.
-Neither proves managed Neon, Cloud Run or the desktop Neander Publish workflow.
+The disposable database helper restores its PostgreSQL binary symlinks when installed with lifecycle scripts disabled. The database restart check waits for pooled clients to disconnect before taking the fixture down.
+
+The managed Identity Platform REST sender is in `server/identity.ts`. Sign-in messages use `EMAIL_SIGNIN`; recovery uses `PASSWORD_RESET` with the configured absolute application origin. Provider template presentation is configured by the managed tenant. The application invitation’s matched text and HTML are in `server/mail.ts` and use the provisioned SES sender and configuration set. Activity, review and decision history stay inside the app.
+
+The production suite exercises first-publisher setup on a blank database with
+fictional identities. It checks the mounted adapter in app-pass mode, the
+workload token in explicit Google mode and with the mode omitted, and rejection
+of invalid modes, bindings and publisher identities. A staging owner Publish
+and republish separately verify the managed worker and persistence.
+
+Run the gallery after a UI change. Inspect the ordered captures at full width and representative thumbnail scale. Keep contact addresses and fixture names fictional.
+
+The standalone suite restarts the app and disposable database, then verifies
+the Editor's draft and stopped result, including the logged export, in a fresh
+Editor session. Published database certification compares the stopped result,
+decision and export history after a fresh sign-in.
+For hosted restart acceptance, record those values
+and the running image digest, have the platform restart that same disposable
+deployment while retaining its database and tenant, then sign in again and match
+the cutoff, counts, decision and export history. Record the platform restart
+evidence and the readback together.

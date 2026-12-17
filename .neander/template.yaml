@@ -1,0 +1,27 @@
+contract_version: 1
+id: trial-tern
+title: Trial Tern
+description: |
+  Plan and review in-product A/B experiments, connect a product interaction, and measure conversion and guardrails. Keep Development, Staging, and Live separate, then capture the rollout recommendation in an auditable workspace.
+category: Business & Productivity
+best_for: Product growth teams and engineers running feature experiments
+features:
+  - Versioned plans and independent Live approval
+  - Sticky two-variant allocation and exposure-based outcomes
+  - Conversion lift, uncertainty, and split diagnostics
+  - Pause, resume, stop, and aggregate CSV exports
+included:
+  - Invite-only workspaces and role-based access
+  - Server-side JavaScript sample and browser exercise
+  - Fictional onboarding experiment results
+thumbnail: .neander/screenshots/cover.png
+screenshots:
+  - .neander/screenshots/workspace.png
+  - .neander/screenshots/experiment-results.png
+commands:
+  install: [pnpm, install, --frozen-lockfile]
+  check: [pnpm, check]
+  test: [pnpm, test]
+  verify: [node, scripts/verify-production.mjs]
+seed:
+  command: [node, scripts/seed.mjs]

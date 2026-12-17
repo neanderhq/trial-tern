@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { Pool } from "pg";
+
+const publisher = "avery@alderline.example";
+const unrelated = "invited@alderline.example";
+const runtime = "https://publisher-runtime.example";
+const endpoint = runtime + "/cloud/auth/first-publisher";
+
+export async function verifyPublisher({ origin, database, start, stop, actions, calls, metadataHost }) {
+  const declaration = readFileSync(".neander/compose.yaml", "utf8");
+  assert.match(declaration, /^    - \{service: web, name: NEANDER_AUTH_CREDENTIAL_MODE, required: false, source: provisioned, provider: IdentityPlatform\}$/m);
+
+  const pool = new Pool({ connectionString: database });
+  const settings = {
+    NEANDER_AUTH_FIRST_PUBLISHER_URL: endpoint,
+    NEANDER_PUBLISHED_RUNTIME_URL: runtime,
+    GCE_METADATA_HOST: metadataHost,
+    METADATA_SERVER_DETECTION: "assume-present",
+    GOOGLE_APPLICATION_CREDENTIALS: "",
+    TRIAL_TERN_TEST_PUBLISHER: "available",
+  };
+  const post = (action, data, cookie) => fetch(origin + "/api/trial/" + action, {
+    method: "POST", headers: { origin, "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(data), signal: AbortSignal.timeout(12000),
+  });
+  async function signIn(email) {
+    const uid = email === publisher ? "fictional-avery" : "fictional-invited-editor";
+    const response = await post("sign-in", { method: "link", email, code: "fictional-verification-" + uid });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).email, email);
+    return response.headers.getSetCookie()[0].split(";")[0];
+  }
+  async function run(overrides, adapter, test) {
+    calls.length = 0;
+    actions.length = 0;
+    try {
+      await start({ ...settings, ...overrides }, adapter);
+      await test();
+    } finally { await stop(); }
+  }
+  const send = email => post("send-link", { entry: "setup", email });
+  const claim = cookie => post("claim", { name: "Fictional publisher test" }, cookie);
+  const modes = [
+    [{ NEANDER_AUTH_CREDENTIAL_MODE: "unknown" }, false, 503, []],
+    [{ NEANDER_AUTH_CREDENTIAL_MODE: "" }, false, 503, []],
+    [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", NEANDER_AUTH_FIRST_PUBLISHER_URL: "https://wrong.example/cloud/auth/first-publisher" }, true, 503, []],
+    [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", NEANDER_PUBLISHED_RUNTIME_URL: runtime + "/unexpected" }, true, 503, []],
+    [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass" }, false, 503, []],
+    [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", TRIAL_TERN_TEST_PUBLISHER: "adapter-error" }, true, 503, [{ path: "app-pass" }]],
+    [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", TRIAL_TERN_TEST_PUBLISHER: "invalid-response" }, true, 503, [{ path: "app-pass" }]],
+    [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", TRIAL_TERN_TEST_PUBLISHER: "unverified" }, true, 409, [{ path: "app-pass" }]],
+    [{ NEANDER_AUTH_CREDENTIAL_MODE: "google-id-token" }, false, 200, [{ path: "metadata", audience: endpoint }, { path: "google", endpoint }]],
+    [{ NEANDER_AUTH_CREDENTIAL_MODE: undefined }, false, 200, [{ path: "metadata", audience: endpoint }, { path: "google", endpoint }]],
+  ];
+  try {
+    for (const [overrides, adapter, status, requests] of modes) {
+      await run(overrides, adapter, async () => {
+        assert.equal((await send(publisher)).status, status, JSON.stringify(overrides));
+        assert.deepEqual(calls, requests, JSON.stringify(overrides));
+        assert.deepEqual(actions.map(action => action.email), status === 200 ? [publisher] : []);
+      });
+    }
+    await run({ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass" }, true, async () => {
+      assert.equal((await send(unrelated)).status, 200);
+      assert.equal(actions.length, 0);
+      assert.equal((await send(publisher)).status, 200);
+      assert.deepEqual(actions.map(action => action.email), [publisher]);
+      assert.equal((await claim(await signIn(unrelated))).status, 403);
+      assert.equal((await claim()).status, 401);
+      const owner = await signIn(publisher);
+      assert.deepEqual((await Promise.all([claim(owner), claim(owner)])).map(response => response.status).sort(), [201, 409]);
+      assert.deepEqual(calls, Array.from({ length: 5 }, () => ({ path: "app-pass" })));
+      const { rows } = await pool.query(
+        "select m.email,m.role from workspaces w join members m on m.workspace=w.id where w.first",
+      );
+      assert.deepEqual(rows, [{ email: publisher, role: "admin" }]);
+    });
+    // Preserve the seeded browser suite's independent database state.
+    await pool.query(`delete from members where workspace in (select id from workspaces where first);
+      delete from workspaces where first;`);
+  } finally {
+    await pool.end();
+  }
+  actions.length = 0;
+  calls.length = 0;
+}
