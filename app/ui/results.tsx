@@ -1,3 +1,4 @@
+import { TrendingUp, ArrowLeftRight, UsersRound } from "lucide-react";
 import { dateTime, type Detail } from "./client";
 
 const pct = (n: number | null | undefined) => n == null ? "Unavailable" : (n * 100).toFixed(2) + "%";
@@ -16,9 +17,9 @@ export function Results({ detail }: { detail: Detail }) {
       {r.reasons.length > 0 && <ul>{r.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
     </div>
     <div className="summary-grid">
-      <section className="card metric"><h2>Relative lift</h2><strong>{pct(r.primary.relative)}</strong><small>Compared with Control</small></section>
-      <section className="card metric"><h2>Absolute change</h2><strong>{pp(r.primary.delta)}</strong><small>{ci(r.primary.interval)} · 95% interval</small></section>
-      <section className="card metric"><h2>Exposed units</h2><strong>{num(r.exposed[0] + r.exposed[1])}</strong><small>{num(p.minimum)} required per arm</small></section>
+      <section className="card metric" data-ui="stat"><h2><TrendingUp aria-hidden size={16} style={{ color: "#1d4ed8" }} />Relative lift</h2><strong>{pct(r.primary.relative)}</strong><small>Compared with Control</small></section>
+      <section className="card metric" data-ui="stat"><h2><ArrowLeftRight aria-hidden size={16} style={{ color: "#0f766e" }} />Absolute change</h2><strong>{pp(r.primary.delta)}</strong><small>{ci(r.primary.interval)} · 95% interval</small></section>
+      <section className="card metric" data-ui="stat"><h2><UsersRound aria-hidden size={16} style={{ color: "#7c3aed" }} />Exposed units</h2><strong>{num(r.exposed[0] + r.exposed[1])}</strong><small>{num(p.minimum)} required per arm</small></section>
     </div>
     <section className="card">
       <div className="card-title"><div><h2>Primary outcome</h2><p>{p.metric}</p></div></div>
