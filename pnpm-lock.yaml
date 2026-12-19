@@ -5362,7 +5362,7 @@ snapshots:
       '@typescript-eslint/visitor-keys': 8.73.0
       debug: 4.4.3(supports-color@7.2.0)
       minimatch: 11.0.9
-      semver: 7.8.6
+      semver: 7.8.5
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@6.0.3)
       typescript: 6.0.3
@@ -6911,7 +6911,8 @@ snapshots:
 
   semver@7.8.5: {}
 
-  semver@7.8.6: {}
+  semver@7.8.6:
+    optional: true
 
   set-function-length@1.2.2:
     dependencies:
