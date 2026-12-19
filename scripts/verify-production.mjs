@@ -20,6 +20,7 @@ const origin = `http://127.0.0.1:${port}`;
 const runtimeName = "trial-tern-" + randomUUID();
 const fixtureModule = resolve("tests/identity-fixture.mjs");
 const fixtureAdapter = resolve("tests/publisher-adapter.cjs");
+const previewHelper = image ? "/fixture-preview.cjs" : fixtureAdapter;
 const postgres = await disposableDatabase();
 let server;
 let browser;
@@ -32,7 +33,7 @@ const ses = createServer(async (request, response) => {
   if (request.method === "GET" && url.pathname === "/computeMetadata/v1/instance/service-accounts/default/identity"
     && request.headers["metadata-flavor"] === "Google") {
     publisherCalls.push({ path: "metadata", audience: url.searchParams.get("audience") });
-    response.writeHead(200, { "Metadata-Flavor": "Google" }).end("fictional-workload-token");
+    response.writeHead(403, { "Metadata-Flavor": "Google" }).end();
     return;
   }
   if (request.method !== "POST" || !["/v2/email/outbound-emails", "/identity-action", "/publisher-path"].includes(url.pathname)) {
@@ -64,7 +65,10 @@ async function start(overrides = {}, withAdapter = false) {
   if (image) {
     execFileSync("docker", ["run", "--detach", "--name", runtimeName, "--network", "host",
       "--mount", `type=bind,src=${fixtureModule},dst=/fixture.mjs,readonly`,
-      ...(withAdapter ? ["--mount", `type=bind,src=${fixtureAdapter},dst=/run/secrets/publisher.cjs,readonly`] : []),
+      ...(withAdapter ? [
+        "--mount", `type=bind,src=${fixtureAdapter},dst=/run/secrets/publisher.cjs,readonly`,
+        "--mount", `type=bind,src=${fixtureAdapter},dst=${previewHelper},readonly`,
+      ] : []),
       ...Object.keys(settings).filter(name => settings[name] !== undefined).flatMap(name => ["--env", name]), image], {
       env: { ...process.env, ...settings }, stdio: "pipe",
     });
@@ -99,7 +103,7 @@ try {
   if (!gallery) {
     await verifyPublisher({
       origin, database: postgres.url, start, stop, actions: identityActions, calls: publisherCalls,
-      metadataHost: `127.0.0.1:${sesPort}`,
+      metadataHost: `127.0.0.1:${sesPort}`, previewHelper,
     });
   }
   await seed(postgres.url);
