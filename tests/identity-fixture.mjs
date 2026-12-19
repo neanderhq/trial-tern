@@ -42,7 +42,8 @@ globalThis.fetch = async function (input, options) {
   const account = accounts.find(item => item.email === payload.email || item.token === payload.idToken);
   if (payload.tenantId === tenant && account) {
     if (url.pathname.endsWith(":lookup") && payload.idToken === account.token) {
-      return Response.json({ users: [{ localId: account.uid, email: account.email, emailVerified: true }] });
+      const emailVerified = account.email !== process.env.TRIAL_TERN_TEST_UNVERIFIED_EMAIL;
+      return Response.json({ users: [{ localId: account.uid, email: account.email, emailVerified }] });
     }
     if (url.pathname.endsWith(":signInWithPassword") && account === accounts[0] && payload.password === "Fictional only 123!") {
       return Response.json({ idToken: account.token, localId: account.uid });

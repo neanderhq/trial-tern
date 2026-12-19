@@ -22,6 +22,7 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
     METADATA_SERVER_DETECTION: "assume-present",
     GOOGLE_APPLICATION_CREDENTIALS: "",
     TRIAL_TERN_TEST_PUBLISHER: "available",
+    TRIAL_TERN_TEST_UNVERIFIED_EMAIL: undefined,
   };
   const post = (action, data, cookie) => fetch(origin + "/api/trial/" + action, {
     method: "POST", headers: { origin, "content-type": "application/json", ...(cookie ? { cookie } : {}) },
@@ -39,7 +40,7 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
     actions.length = 0;
     try {
       await start({ ...settings, ...overrides }, adapter);
-      await test();
+      return await test();
     } finally { await stop(); }
   }
   const send = email => post("send-link", { entry: "setup", email });
@@ -83,7 +84,7 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
       assert.equal((await pool.query("select 1 from workspaces where first")).rowCount, 0);
     });
     for (const [overrides, path] of [[published, "app-pass"], [preview, "preview"]]) {
-      await run(overrides, true, async () => {
+      const ownerSession = await run(overrides, true, async () => {
         assert.equal((await send(unrelated)).status, 200);
         assert.equal(actions.length, 0);
         assert.equal((await send(publisher)).status, 200);
@@ -97,10 +98,19 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
           "select m.email,m.role from workspaces w join members m on m.workspace=w.id where w.first",
         );
         assert.deepEqual(rows, [{ email: publisher, role: "admin" }]);
+        return owner;
       });
-      // Start the next journey with an unclaimed database.
+      // Reset workspace state while retaining the same verified session for the next lookup.
       await pool.query(`delete from members where workspace in (select id from workspaces where first);
         delete from workspaces where first;`);
+      await run({ ...overrides, TRIAL_TERN_TEST_UNVERIFIED_EMAIL: publisher }, true, async () => {
+        const denied = await claim(ownerSession);
+        assert.equal(denied.status, 401, path);
+        assert.deepEqual(await denied.json(), { error: "Verify your email and sign in again." });
+        assert.deepEqual(calls, []);
+        assert.equal((await pool.query("select 1 from workspaces where first")).rowCount, 0);
+        assert.equal((await pool.query("select 1 from members where role = 'admin'")).rowCount, 0);
+      });
     }
   } finally {
     await pool.end();
