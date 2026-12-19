@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { GoogleAuth } from "google-auth-library";
+import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { db } from "./db.ts";
 import { hash, Problem } from "./model.ts";
@@ -65,35 +65,36 @@ export function session(response: Response, token = "") {
   return response;
 }
 
-const google = new GoogleAuth();
 const runtimeRequire = createRequire("/run/secrets/publisher.cjs");
 
 async function requestPublisher(url: URL) {
-  const mode = process.env.NEANDER_AUTH_CREDENTIAL_MODE;
-  if (mode === "app-pass") {
-    const runtime = URL.parse(process.env.NEANDER_PUBLISHED_RUNTIME_URL ?? "");
-    if (runtime?.protocol !== "https:" || runtime.href !== runtime.origin + "/"
-      || url.href !== new URL("/cloud/auth/first-publisher", runtime).href) {
-      throw new Error("The first-publisher binding does not match the published runtime");
-    }
-    const adapter = runtimeRequire("./publisher.cjs") as { requestFirstPublisher: () => Promise<Response> };
-    return adapter.requestFirstPublisher();
+  if (process.env.NEANDER_AUTH_CREDENTIAL_MODE !== "app-pass") {
+    throw new Error("Unsupported publisher credential mode");
   }
-  if (mode !== undefined && mode !== "google-id-token") throw new Error("Unsupported publisher credential mode");
-  const idClient = await google.getIdTokenClient(url.href);
-  const token = await idClient.idTokenProvider.fetchIdToken(url.href);
-  return fetch(url, {
-    method: "POST", headers: { authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(8000),
-  });
+  const runtime = URL.parse(process.env.NEANDER_PUBLISHED_RUNTIME_URL ?? "");
+  if (runtime?.protocol !== "https:" || runtime.href !== runtime.origin + "/"
+    || url.href !== new URL("/cloud/auth/first-publisher", runtime).href) {
+    throw new Error("The first-publisher binding does not match the published runtime");
+  }
+  const adapter = runtimeRequire("./publisher.cjs") as { requestFirstPublisher: () => Promise<Response> };
+  return adapter.requestFirstPublisher();
 }
 
 export async function publisherEmail() {
-  const url = URL.parse(process.env.NEANDER_AUTH_FIRST_PUBLISHER_URL ?? "");
-  if (!url || url.protocol !== "https:" || url.pathname !== "/cloud/auth/first-publisher"
-    || url.username || url.password || url.search || url.hash) {
-    throw new Problem(503, "Open this app from a Neander deployment with publisher setup enabled.");
-  }
+  const endpoint = process.env.NEANDER_AUTH_FIRST_PUBLISHER_URL;
   try {
+    if (endpoint === undefined) {
+      const helper = process.env.NEANDER_PREVIEW_ACCOUNT_LINK_HELPER;
+      if (!helper || !isAbsolute(helper)) {
+        throw new Problem(503, "Open this app from a Neander deployment with publisher setup enabled.");
+      }
+      const adapter = runtimeRequire(helper) as { requestPreviewOwner: () => Promise<string | null> };
+      const owner = await adapter.requestPreviewOwner();
+      if (owner === null) throw new Problem(409, "Open this preview as the project owner with a verified email.");
+      return emailSchema.parse(owner);
+    }
+    const url = URL.parse(endpoint);
+    if (!url) throw new Problem(503, "Open this app from a Neander deployment with publisher setup enabled.");
     const response = await requestPublisher(url);
     if (response.status === 409) throw new Problem(409, "Verify your publisher email in Neander before setting up this workspace.");
     if (!response.ok) throw new Error("Unavailable");

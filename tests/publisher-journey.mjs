@@ -7,18 +7,22 @@ const unrelated = "invited@alderline.example";
 const runtime = "https://publisher-runtime.example";
 const endpoint = runtime + "/cloud/auth/first-publisher";
 
-export async function verifyPublisher({ origin, database, start, stop, actions, calls, metadataHost }) {
+export async function verifyPublisher({ origin, database, start, stop, actions, calls, metadataHost, previewHelper }) {
   const declaration = readFileSync(".neander/compose.yaml", "utf8");
+  assert.match(declaration, /^    - \{service: web, name: NEANDER_AUTH_FIRST_PUBLISHER_URL, required: false, source: provisioned, provider: IdentityPlatform\}$/m);
   assert.match(declaration, /^    - \{service: web, name: NEANDER_AUTH_CREDENTIAL_MODE, required: false, source: provisioned, provider: IdentityPlatform\}$/m);
 
   const pool = new Pool({ connectionString: database });
   const settings = {
     NEANDER_AUTH_FIRST_PUBLISHER_URL: endpoint,
     NEANDER_PUBLISHED_RUNTIME_URL: runtime,
+    NEANDER_AUTH_CREDENTIAL_MODE: undefined,
+    NEANDER_PREVIEW_ACCOUNT_LINK_HELPER: undefined,
     GCE_METADATA_HOST: metadataHost,
     METADATA_SERVER_DETECTION: "assume-present",
     GOOGLE_APPLICATION_CREDENTIALS: "",
     TRIAL_TERN_TEST_PUBLISHER: "available",
+    TRIAL_TERN_TEST_UNVERIFIED_EMAIL: undefined,
   };
   const post = (action, data, cookie) => fetch(origin + "/api/trial/" + action, {
     method: "POST", headers: { origin, "content-type": "application/json", ...(cookie ? { cookie } : {}) },
@@ -36,49 +40,78 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
     actions.length = 0;
     try {
       await start({ ...settings, ...overrides }, adapter);
-      await test();
+      return await test();
     } finally { await stop(); }
   }
   const send = email => post("send-link", { entry: "setup", email });
   const claim = cookie => post("claim", { name: "Fictional publisher test" }, cookie);
+  const published = { NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", NEANDER_PREVIEW_ACCOUNT_LINK_HELPER: previewHelper };
+  const preview = {
+    NEANDER_AUTH_FIRST_PUBLISHER_URL: undefined,
+    NEANDER_PUBLISHED_RUNTIME_URL: undefined,
+    NEANDER_PREVIEW_ACCOUNT_LINK_HELPER: previewHelper,
+  };
   const modes = [
     [{ NEANDER_AUTH_CREDENTIAL_MODE: "unknown" }, false, 503, []],
     [{ NEANDER_AUTH_CREDENTIAL_MODE: "" }, false, 503, []],
-    [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", NEANDER_AUTH_FIRST_PUBLISHER_URL: "https://wrong.example/cloud/auth/first-publisher" }, true, 503, []],
+    [{ ...published, NEANDER_AUTH_FIRST_PUBLISHER_URL: "https://wrong.example/cloud/auth/first-publisher" }, true, 503, []],
+    [{ ...published, NEANDER_AUTH_FIRST_PUBLISHER_URL: "" }, true, 503, []],
     [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", NEANDER_PUBLISHED_RUNTIME_URL: runtime + "/unexpected" }, true, 503, []],
     [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass" }, false, 503, []],
-    [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", TRIAL_TERN_TEST_PUBLISHER: "adapter-error" }, true, 503, [{ path: "app-pass" }]],
+    [{ ...published, TRIAL_TERN_TEST_PUBLISHER: "adapter-error" }, true, 503, [{ path: "app-pass" }]],
     [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", TRIAL_TERN_TEST_PUBLISHER: "invalid-response" }, true, 503, [{ path: "app-pass" }]],
     [{ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass", TRIAL_TERN_TEST_PUBLISHER: "unverified" }, true, 409, [{ path: "app-pass" }]],
-    [{ NEANDER_AUTH_CREDENTIAL_MODE: "google-id-token" }, false, 200, [{ path: "metadata", audience: endpoint }, { path: "google", endpoint }]],
-    [{ NEANDER_AUTH_CREDENTIAL_MODE: undefined }, false, 200, [{ path: "metadata", audience: endpoint }, { path: "google", endpoint }]],
+    [{ ...published, NEANDER_AUTH_CREDENTIAL_MODE: "google-id-token" }, true, 503, []],
+    [{ ...published, NEANDER_AUTH_CREDENTIAL_MODE: undefined }, true, 503, []],
+    [{ ...preview, NEANDER_PREVIEW_ACCOUNT_LINK_HELPER: undefined }, false, 503, []],
+    [{ ...preview, NEANDER_PREVIEW_ACCOUNT_LINK_HELPER: "/missing-preview-helper.cjs" }, false, 503, []],
+    [{ ...preview, TRIAL_TERN_TEST_PUBLISHER: "adapter-error" }, true, 503, [{ path: "preview" }]],
+    [{ ...preview, TRIAL_TERN_TEST_PUBLISHER: "invalid-response" }, true, 503, [{ path: "preview" }]],
   ];
   try {
     for (const [overrides, adapter, status, requests] of modes) {
       await run(overrides, adapter, async () => {
         assert.equal((await send(publisher)).status, status, JSON.stringify(overrides));
         assert.deepEqual(calls, requests, JSON.stringify(overrides));
-        assert.deepEqual(actions.map(action => action.email), status === 200 ? [publisher] : []);
+        assert.deepEqual(actions, []);
       });
     }
-    await run({ NEANDER_AUTH_CREDENTIAL_MODE: "app-pass" }, true, async () => {
-      assert.equal((await send(unrelated)).status, 200);
-      assert.equal(actions.length, 0);
-      assert.equal((await send(publisher)).status, 200);
-      assert.deepEqual(actions.map(action => action.email), [publisher]);
-      assert.equal((await claim(await signIn(unrelated))).status, 403);
-      assert.equal((await claim()).status, 401);
-      const owner = await signIn(publisher);
-      assert.deepEqual((await Promise.all([claim(owner), claim(owner)])).map(response => response.status).sort(), [201, 409]);
-      assert.deepEqual(calls, Array.from({ length: 5 }, () => ({ path: "app-pass" })));
-      const { rows } = await pool.query(
-        "select m.email,m.role from workspaces w join members m on m.workspace=w.id where w.first",
-      );
-      assert.deepEqual(rows, [{ email: publisher, role: "admin" }]);
+    await run({ ...preview, TRIAL_TERN_TEST_PUBLISHER: "unverified" }, true, async () => {
+      assert.equal((await send(publisher)).status, 409);
+      assert.equal((await claim(await signIn(publisher))).status, 409);
+      assert.deepEqual(calls, [{ path: "preview" }, { path: "preview" }]);
+      assert.deepEqual(actions, []);
+      assert.equal((await pool.query("select 1 from workspaces where first")).rowCount, 0);
     });
-    // Preserve the seeded browser suite's independent database state.
-    await pool.query(`delete from members where workspace in (select id from workspaces where first);
-      delete from workspaces where first;`);
+    for (const [overrides, path] of [[published, "app-pass"], [preview, "preview"]]) {
+      const ownerSession = await run(overrides, true, async () => {
+        assert.equal((await send(unrelated)).status, 200);
+        assert.equal(actions.length, 0);
+        assert.equal((await send(publisher)).status, 200);
+        assert.deepEqual(actions.map(action => action.email), [publisher]);
+        assert.equal((await claim(await signIn(unrelated))).status, 403);
+        assert.equal((await claim()).status, 401);
+        const owner = await signIn(publisher);
+        assert.deepEqual((await Promise.all([claim(owner), claim(owner)])).map(response => response.status).sort(), [201, 409]);
+        assert.deepEqual(calls, Array.from({ length: 5 }, () => ({ path })));
+        const { rows } = await pool.query(
+          "select m.email,m.role from workspaces w join members m on m.workspace=w.id where w.first",
+        );
+        assert.deepEqual(rows, [{ email: publisher, role: "admin" }]);
+        return owner;
+      });
+      // Reset workspace state while retaining the same verified session for the next lookup.
+      await pool.query(`delete from members where workspace in (select id from workspaces where first);
+        delete from workspaces where first;`);
+      await run({ ...overrides, TRIAL_TERN_TEST_UNVERIFIED_EMAIL: publisher }, true, async () => {
+        const denied = await claim(ownerSession);
+        assert.equal(denied.status, 401, path);
+        assert.deepEqual(await denied.json(), { error: "Verify your email and sign in again." });
+        assert.deepEqual(calls, []);
+        assert.equal((await pool.query("select 1 from workspaces where first")).rowCount, 0);
+        assert.equal((await pool.query("select 1 from members where role = 'admin'")).rowCount, 0);
+      });
+    }
   } finally {
     await pool.end();
   }
