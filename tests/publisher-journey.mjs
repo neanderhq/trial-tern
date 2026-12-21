@@ -142,7 +142,8 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
 
         // Seed history at realistic intervals so the test need not wait for the cooldown.
         await ageLatest();
-        assert.deepEqual(await requestLink(publisher, "reset"), generic);
+        assert.deepEqual(await requestLink(publisher.toUpperCase(), "reset"), generic);
+        assert.equal(actions.filter(action => action.email === publisher).length, 2, "A reset for the uppercase address uses the same recipient");
         await pool.query(`update identity_link_budgets set attempts[1] = statement_timestamp() - interval '62 seconds'
           where recipient=$1`, [publisher]);
         await ageLatest();
@@ -160,6 +161,7 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
         assert.deepEqual(await burst(), [generic, generic]);
         assert.equal(actions.filter(action => action.email === publisher).length, 4, "One send becomes available as the oldest reservation expires");
       });
+      console.log("Identity link send budget passed: shared cooldown, rolling cap, separate recipients, and generic responses.");
     } finally {
       await pool.query("delete from identity_link_budgets where recipient in ($1, $2)", [publisher, unrelated]);
       await pool.query("delete from members where workspace=$1", [workspace]);
