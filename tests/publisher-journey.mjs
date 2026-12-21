@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 
@@ -103,6 +104,7 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
       // Reset workspace state while retaining the same verified session for the next lookup.
       await pool.query(`delete from members where workspace in (select id from workspaces where first);
         delete from workspaces where first;`);
+      await pool.query("delete from identity_link_budgets where recipient=$1", [publisher]);
       await run({ ...overrides, TRIAL_TERN_TEST_UNVERIFIED_EMAIL: publisher }, true, async () => {
         const denied = await claim(ownerSession);
         assert.equal(denied.status, 401, path);
@@ -111,6 +113,59 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
         assert.equal((await pool.query("select 1 from workspaces where first")).rowCount, 0);
         assert.equal((await pool.query("select 1 from members where role = 'admin'")).rowCount, 0);
       });
+    }
+
+    const workspace = randomUUID();
+    await pool.query("insert into workspaces (id, name) values ($1, 'Fictional identity link budget')", [workspace]);
+    await pool.query(`insert into members (workspace, uid, email, role)
+      values ($1, 'fictional-avery', $2, 'admin'), ($1, 'fictional-invited-editor', $3, 'editor')`,
+    [workspace, publisher, unrelated]);
+    try {
+      await run(published, true, async () => {
+        async function requestLink(email, entry) {
+          const response = await post("send-link", { email, entry });
+          return { status: response.status, body: await response.json() };
+        }
+        const generic = { status: 200, body: { sent: true } };
+        const burst = () => Promise.all([
+          requestLink(publisher, "signin"), requestLink(publisher.toUpperCase(), "reset"),
+        ]);
+        const ageLatest = () => pool.query(`update identity_link_budgets
+          set attempts[cardinality(attempts)] = statement_timestamp() - interval '31 seconds'
+          where recipient=$1`, [publisher]);
+
+        assert.deepEqual(await burst(), [generic, generic]);
+        assert.deepEqual(actions.map(action => action.email), [publisher], "One send across concurrent link types and address casing");
+        assert.deepEqual(await requestLink("ineligible@alderline.example", "signin"), generic);
+        assert.deepEqual(await requestLink(unrelated, "reset"), generic);
+        assert.deepEqual(actions.map(action => action.email), [publisher, unrelated], "Other eligible recipients have their own budget");
+
+        // Seed history at realistic intervals so the test need not wait for the cooldown.
+        await ageLatest();
+        assert.deepEqual(await requestLink(publisher.toUpperCase(), "reset"), generic);
+        assert.equal(actions.filter(action => action.email === publisher).length, 2, "A reset for the uppercase address uses the same recipient");
+        await pool.query(`update identity_link_budgets set attempts[1] = statement_timestamp() - interval '62 seconds'
+          where recipient=$1`, [publisher]);
+        await ageLatest();
+        assert.deepEqual(await requestLink(publisher, "signin"), generic);
+        assert.equal(actions.filter(action => action.email === publisher).length, 3, "Sends resume after the cooldown");
+        await pool.query(`update identity_link_budgets set attempts[1:2] = array[
+          statement_timestamp() - interval '93 seconds', statement_timestamp() - interval '62 seconds'
+        ] where recipient=$1`, [publisher]);
+        await ageLatest();
+        assert.deepEqual(await burst(), [generic, generic]);
+        assert.equal(actions.filter(action => action.email === publisher).length, 3, "Three sends within the rolling hour");
+
+        await pool.query(`update identity_link_budgets set attempts[1] = statement_timestamp() - interval '61 minutes'
+          where recipient=$1`, [publisher]);
+        assert.deepEqual(await burst(), [generic, generic]);
+        assert.equal(actions.filter(action => action.email === publisher).length, 4, "One send becomes available as the oldest reservation expires");
+      });
+      console.log("Identity link send budget passed: shared cooldown, rolling cap, separate recipients, and generic responses.");
+    } finally {
+      await pool.query("delete from identity_link_budgets where recipient in ($1, $2)", [publisher, unrelated]);
+      await pool.query("delete from members where workspace=$1", [workspace]);
+      await pool.query("delete from workspaces where id=$1", [workspace]);
     }
   } finally {
     await pool.end();
