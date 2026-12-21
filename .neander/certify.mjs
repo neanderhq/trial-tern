@@ -151,7 +151,9 @@ const proof = await withEditor(async (editor, editorMail) => {
   const invite = await waitForLink(editorMail, editor.email, (link, message) =>
     link.origin === origin && message.subject === "Your Split Testing workspace invitation" && link.searchParams.get("invite"));
   await app("redeem", { actor: publisher, data: { invite }, status: 403 });
-  await emailSignIn(editor, "invite", editorMail, invite);
+  await app("send-link", { data: { email: editor.email, entry: "invite", invite } });
+  const recoveryReadyAt = performance.now() + 30_000;
+  await emailSignIn(editor, "invite", editorMail, invite, true);
   await app("claim", { actor: editor, data: { name: "Unauthorized workspace" }, status: 403 });
   await app("projects", { actor: editor, query: { workspace }, status: 403 });
   assert.equal((await app("redeem", { actor: editor, data: { invite } })).workspace, workspace);
@@ -160,6 +162,8 @@ const proof = await withEditor(async (editor, editorMail) => {
   const initialPassword = randomUUID() + "aA9!";
   const recoveredPassword = randomUUID() + "bB9!";
   await app("set-password", { actor: editor, data: { password: initialPassword } });
+  // Invitation and recovery sends share the same recipient cooldown.
+  await delay(Math.max(0, Math.ceil(recoveryReadyAt - performance.now())));
   await app("send-link", { data: { email: editor.email, entry: "reset" } });
   const reset = await waitForLink(editorMail, editor.email, link => actionCode(link, "reset", "resetPassword"));
   await app("reset-password", { data: { code: reset, password: recoveredPassword } });

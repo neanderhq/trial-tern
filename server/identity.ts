@@ -105,6 +105,23 @@ export async function publisherEmail() {
   }
 }
 
+async function reserveLinkSend(recipient: string) {
+  // Keep the last three reservations. The upsert checks and reserves in one
+  // statement so different link types and app instances use the same budget.
+  const { rowCount } = await db().query(`
+    insert into identity_link_budgets as budget (recipient, attempts)
+    values ($1, array[statement_timestamp()])
+    on conflict (recipient) do update
+    set attempts = array_append(
+      case when cardinality(budget.attempts) = 3 then budget.attempts[2:3] else budget.attempts end,
+      excluded.attempts[1]
+    )
+    where budget.attempts[cardinality(budget.attempts)] <= excluded.attempts[1] - interval '30 seconds'
+      and (cardinality(budget.attempts) < 3 or budget.attempts[1] <= excluded.attempts[1] - interval '1 hour')
+  `, [recipient]);
+  return rowCount === 1;
+}
+
 export async function sendLink(email: string, entry: "setup" | "invite" | "signin" | "reset", invite?: string, continuation?: string) {
   if (entry === "setup") {
     if ((await db().query("select 1 from workspaces where first")).rowCount) throw new Problem(409, "The workspace is already set up.");
@@ -119,6 +136,9 @@ export async function sendLink(email: string, entry: "setup" | "invite" | "signi
   if (scope && (entry === "signin" || entry === "reset")) next.search = workspaceScope(scope).toString();
   next.searchParams.set("entry", entry);
   if (entry === "invite" && invite) next.searchParams.set("invite", invite);
+  // Reserve before contacting the provider. Failed or ambiguous dispatches
+  // also consume budget because the provider may already have sent the link.
+  if (!await reserveLinkSend(email)) return { sent: true };
   const { ok, value } = await identity("sendOobCode", entry === "reset"
     ? { requestType: "PASSWORD_RESET", email, continueUrl: next.href }
     : { requestType: "EMAIL_SIGNIN", email, continueUrl: next.href, canHandleCodeInApp: true });

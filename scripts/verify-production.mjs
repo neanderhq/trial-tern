@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { freePort, waitReady } from "./test-server.mjs";
@@ -134,9 +135,11 @@ try {
     await target.getByRole("button", { name: "Sign in", exact: true }).click();
   }
   async function requestVerification(target, email) {
+    const before = identityActions.length;
     await target.getByLabel("Work email").fill(email);
     await target.getByRole("button", { name: "Email me a link" }).click();
     await target.getByText("If this email is eligible", { exact: false }).waitFor();
+    assert.equal(identityActions.length, before + 1);
     assert.equal(identityActions.at(-1).email, email);
     return identityActions.at(-1).href;
   }
@@ -329,10 +332,12 @@ try {
     const editor = await browser.newContext({ viewport: { width: 375, height: 812 } });
     let editorDraftUrl;
     let savedDraft;
+    let editorLinkReadyAt;
     try {
       const entry = await editor.newPage();
       await entry.goto(invitation.href);
       const action = await requestVerification(entry, "invited@alderline.example");
+      editorLinkReadyAt = performance.now() + 30_000;
       assert.equal(new URL(new URL(action).searchParams.get("continueUrl")).searchParams.get("invite"), token);
       const callback = await editor.newPage();
       await callback.goto(action);
@@ -365,6 +370,7 @@ try {
     try {
       const signedOut = await reopenedEditor.newPage();
       await signedOut.goto(editorDraftUrl);
+      await delay(Math.max(0, Math.ceil(editorLinkReadyAt - performance.now())));
       const action = await requestVerification(signedOut, "invited@alderline.example");
       const callback = await reopenedEditor.newPage();
       await callback.goto(action);
