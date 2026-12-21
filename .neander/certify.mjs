@@ -188,14 +188,22 @@ const proof = await withEditor(async (editor, editorMail) => {
   const assigned = await app("evaluate", { data: input, credential });
   assert.equal(assigned.enabled, true);
   assert.equal((await app("evaluate", { data: input, credential })).receipt, assigned.receipt);
+  const alternateRun = run.toUpperCase();
+  const alternate = await app("evaluate", { credential, data: { ...input, run: alternateRun } });
+  assert.equal(alternate.arm, assigned.arm);
+  assert.equal(alternate.receipt, assigned.receipt);
   const detail = () => app("detail", { actor: editor, query: { ...live, experiment: draft.experiment, run } });
   assert.deepEqual((await detail()).results.exposed, [0, 0]);
   const event = { ...input, receipt: assigned.receipt };
   await app("event", { credential, data: { ...event, event: "too-early", metric: plan.metric }, status: 409 });
   const exposure = { ...event, event: "exposure", metric: "$exposure" };
   await Promise.all([app("event", { credential, data: exposure }), app("event", { credential, data: exposure })]);
-  await app("event", { credential, data: { ...event, event: "conversion", metric: plan.metric } });
-  await app("event", { credential, data: { ...event, event: "conversion-duplicate", metric: plan.metric } });
+  const alternateExposure = { ...exposure, run: alternateRun, event: "exposure-repeat" };
+  assert.equal((await app("event", { credential, data: alternateExposure })).counted, false);
+  const conversion = { ...event, run: alternateRun, event: "conversion", metric: plan.metric };
+  assert.equal((await app("event", { credential, data: conversion })).counted, true);
+  const repeatedConversion = { ...conversion, run, event: "conversion-duplicate" };
+  assert.equal((await app("event", { credential, data: repeatedConversion })).counted, false);
   await app("event", { credential, data: { ...event, event: "conversion", metric: plan.guardrail }, status: 409 });
   const running = (await detail()).results;
   assert.equal(running.exposed.reduce((a, b) => a + b), 1);
@@ -242,5 +250,5 @@ const proof = await withEditor(async (editor, editorMail) => {
 await writeFile(process.argv[2], JSON.stringify({
   auth: { status: "passed", reference: "Verified managed publisher claimed once; distinct intended invitee redeemed once, recovered password and was revoked." },
   email: { status: "passed", reference: "Received the managed sender invitation for this origin in the intended test inbox and redeemed its link. Invitation " + proof.invitation },
-  database: { status: "passed", reference: "Invited editor’s project, approved plan, exposure, conversion, stopped result, decision and audited CSV reopened in a fresh session. Runtime restart was not exercised. Run " + proof.run },
+  database: { status: "passed", reference: "Equivalent run UUID representations preserved assignment and receipt, accepted telemetry with that receipt, and counted one exposure and one conversion. The invited editor reopened saved results, decision and audited CSV in a fresh session. Runtime restart was not exercised. Run " + proof.run },
 }));
