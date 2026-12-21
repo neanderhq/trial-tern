@@ -41,9 +41,10 @@ function rawReceipt(seed: string, version: string) {
 export async function evaluate(client: PoolClient, scope: Scope | null, input: Input) {
   const parsed = z.object({ run: id, experiment: id, subject: subjectSchema, off: z.boolean().optional() }).safeParse(input);
   if (!scope || !parsed.success || parsed.data.off) return baseline;
-  const { run, experiment, subject } = parsed.data;
-  const active = await running(client, scope, experiment, run);
+  const { run: requestedRun, experiment, subject } = parsed.data;
+  const active = await running(client, scope, experiment, requestedRun);
   if (!active) return baseline;
+  const { id: run } = active;
   const opaque = hash(run + "\0" + subject);
   const seed = randomUUID();
   const { rows: [assignment] } = await client.query<{ arm: number; receipt: string }>(`
@@ -58,12 +59,13 @@ export async function evaluate(client: PoolClient, scope: Scope | null, input: I
 
 export async function ingest(client: PoolClient, scope: Scope | null, input: Input) {
   if (!scope || input.off === true) throw new Problem(403, "Telemetry is unavailable.");
-  const { run, experiment, subject, receipt, event, metric } = z.object({
+  const { run: requestedRun, experiment, subject, receipt, event, metric } = z.object({
     run: id, experiment: id, subject: subjectSchema, receipt: z.string().regex(/^[a-f0-9]{64}$/),
     event: eventId, metric: text(64),
   }).parse(input);
-  const active = await running(client, scope, experiment, run);
+  const active = await running(client, scope, experiment, requestedRun);
   if (!active) throw new Problem(409, "This run is inactive or out of scope.");
+  const { id: run } = active;
   const kind = metric === "$exposure" ? "exposure" : metric === active.plan.metric ? "primary"
     : metric === active.plan.guardrail ? "guardrail" : null;
   if (!kind) throw new Problem(400, "Use exposure or a metric declared in this run.");
