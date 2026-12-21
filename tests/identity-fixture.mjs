@@ -48,7 +48,7 @@ globalThis.fetch = async function (input, options) {
     if (url.pathname.endsWith(":signInWithPassword") && account === accounts[0] && payload.password === "Fictional only 123!") {
       return Response.json({ idToken: account.token, localId: account.uid });
     }
-    if (url.pathname.endsWith(":sendOobCode") && payload.requestType === "EMAIL_SIGNIN") {
+    if (url.pathname.endsWith(":sendOobCode") && ["EMAIL_SIGNIN", "PASSWORD_RESET"].includes(payload.requestType)) {
       const callback = new URL("/", process.env.TRIAL_TERN_ORIGIN);
       callback.searchParams.set("oobCode", "fictional-verification-" + account.uid);
       callback.searchParams.set("continueUrl", payload.continueUrl);

@@ -9,6 +9,10 @@ export const members = pgTable("members", {
   workspace: uuid().notNull().references(() => workspaces.id), uid: text().notNull(),
   email: text().notNull(), role: text().notNull(), active: boolean().default(true).notNull(),
 }, (t) => [primaryKey({ columns: [t.workspace, t.uid] }), unique().on(t.workspace, t.email)]);
+export const identityLinkBudgets = pgTable("identity_link_budgets", {
+  recipient: text().primaryKey(),
+  attempts: time("attempts").array().notNull(),
+});
 export const invitations = pgTable("invitations", {
   id: uuid().primaryKey(), workspace: uuid().notNull().references(() => workspaces.id),
   email: text().notNull(), role: text().notNull(), digest: text().notNull().unique(),
