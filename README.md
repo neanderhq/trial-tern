@@ -1,10 +1,10 @@
-# Trial Tern
+# Split Testing
 
-Trial Tern is an invite-only workspace for in-product A/B experiments. A growth team can agree on a plan, connect one product interaction, check the result, and record the rollout recommendation.
+Split Testing is an invite-only workspace for in-product A/B experiments. A growth team can agree on a plan, connect one product interaction, check the result, and record the rollout recommendation.
 
 ## Run and verify
 
-Use Node **24.22.3** and pnpm **11.18.0**. Trial Tern publishes through the Neander Compose v2 contract with provisioned PostgreSQL, Identity Platform and SES. Store local environment values in ignored files. Use a disposable database for development and testing.
+Use Node **24.22.3** and pnpm **11.18.0**. Split Testing publishes through the Neander Compose v2 contract with provisioned PostgreSQL, Identity Platform and SES. Store local environment values in ignored files. Use a disposable database for development and testing.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -62,6 +62,6 @@ The isolated certifier `.neander/certify.mjs` uses the staging origin and publis
 
 For manual staging acceptance, have the verified owner publish a fresh project through Neander and record the deployed revision. Run the workspace workflow above with separate synthetic actors. Capture the invitation sent through SES and the provider-managed sign-in and password reset messages. Check both inbox routes, link redemption, expiry and reissue. Inspect desktop/mobile rendering with images off, compare the HTML and plaintext invitation, then restart the app and reopen the saved data. Check the seeded and blank projects separately. Verify preview separately when managed Auth and the publisher identity binding are available before Publish.
 
-Trial Tern uses source-owned shadcn/ui New York primitives with a neutral light theme, Lucide icons, and the shared blue primary-action gradient. Selected workspace and experiment destinations use a muted blue background and blue icon. The product’s main job is experiment review and interpretation. It uses a register and results-oriented details rather than a CRM or issue-tracker layout.
+Split Testing uses source-owned shadcn/ui New York primitives with a neutral light theme, Lucide icons, and the shared blue primary-action gradient. Selected workspace and experiment destinations use a muted blue background and blue icon. The product’s main job is experiment review and interpretation. It uses a register and results-oriented details rather than a CRM or issue-tracker layout.
 
 Application source is MIT-licensed. Third-party packages and shadcn/ui components retain their respective licenses. See [acceptance and public release](docs/acceptance.md) and [starter provenance](docs/starter-provenance.json).
