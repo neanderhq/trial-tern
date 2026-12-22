@@ -123,17 +123,24 @@ test("real PostgreSQL persists the plan, enforces attribution and reconciles rep
     const assignments = await Promise.all(Array.from({ length: 5 }, () => withKey(live.credential, evaluate, input)));
     assert.equal(new Set(assignments.map(a => a.receipt)).size, 1);
     const { receipt, arm } = assignments[0];
+    const alternateRun = run.toUpperCase();
+    const alternate = await withKey(live.credential, evaluate, { ...input, run: alternateRun });
+    assert.equal(arm, armFor(run, input.subject, plan.allocation) === 0 ? plan.control : plan.treatment);
+    assert.equal(alternate.arm, arm);
+    assert.equal(alternate.receipt, receipt);
     const result = () => mutate(detail, reviewer, { ...scope, run });
     assert.deepEqual((await result()).results.exposed, [0, 0]);
-    const send = (event, metric, token = receipt, credential = live.credential) =>
-      withKey(credential, ingest, { ...input, receipt: token, event, metric });
+    const send = (event, metric, token = receipt, credential = live.credential, eventRun = run) =>
+      withKey(credential, ingest, { ...input, run: eventRun, receipt: token, event, metric });
     await assert.rejects(send("pre-1", plan.metric), { status: 409 });
     await Promise.all(Array.from({ length: 4 }, () => send("exp-1", "$exposure")));
-    assert.equal((await send("exp-2", "$exposure")).counted, false);
-    assert.equal((await send("goal-1", plan.metric)).counted, true);
+    assert.equal((await send("exp-2", "$exposure", receipt, live.credential, alternateRun)).counted, false);
+    assert.equal((await send("goal-1", plan.metric, receipt, live.credential, alternateRun)).counted, true);
     assert.equal((await send("goal-2", plan.metric)).counted, false);
     await assert.rejects(send("goal-1", plan.guardrail), { status: 409 });
-    assert.equal((await result()).results.primary.counts.reduce((a, b) => a + b), 1);
+    const { exposed, primary } = (await result()).results;
+    assert.equal(exposed.reduce((a, b) => a + b), 1);
+    assert.equal(primary.counts.reduce((a, b) => a + b), 1);
     assert.equal((await db().query("select 1 from events where run=$1 and id='pre-1'", [run])).rowCount, 0);
 
     await mutate(savePlan, editor, { ...scope, plan: { ...plan, allocation: 10 } });
