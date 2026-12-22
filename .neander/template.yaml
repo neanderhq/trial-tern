@@ -1,6 +1,6 @@
 contract_version: 1
 id: trial-tern
-title: Split Testing
+title: Neander Split Testing
 description: |
   Plan and review in-product A/B experiments, connect a product interaction, and measure conversion and guardrails. Keep Development, Staging, and Live separate, then capture the rollout recommendation in an auditable workspace.
 category: Business & Productivity

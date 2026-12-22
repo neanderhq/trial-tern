@@ -44,7 +44,7 @@ async function dispatch(request: Request, action: string) {
   const read = request.method === "GET";
   if (read !== reads.has(action)) throw new Problem(405, "Use the supported method for this action.");
   const external = action === "evaluate" || action === "event";
-  if (!read && !external && request.headers.get("origin") !== origin()) throw new Problem(403, "Submit this action from Trial Tern.");
+  if (!read && !external && request.headers.get("origin") !== origin()) throw new Problem(403, "Submit this action from Neander Split Testing.");
   const input = read ? Object.fromEntries(new URL(request.url).searchParams) : await parse(request);
   if (external) {
     return transaction(async client => {
@@ -128,7 +128,7 @@ async function handle(request: Request, params: Parameters) {
       return json({ error: field ? `${field}: ${issue.message}` : issue.message }, 400);
     }
     console.error("Trial Tern request failed", action, error instanceof Error ? error.name : "unknown");
-    return json({ error: "Trial Tern is temporarily unavailable. Try again shortly." }, 503);
+    return json({ error: "Neander Split Testing is temporarily unavailable. Try again shortly." }, 503);
   }
 }
 
