@@ -149,7 +149,7 @@ const proof = await withEditor(async (editor, editorMail) => {
   const invitee = { workspace, email: editor.email, role: "editor" };
   const { invitation } = await app("invite", { actor: publisher, data: invitee, status: 201 });
   const invite = await waitForLink(editorMail, editor.email, (link, message) =>
-    link.origin === origin && message.subject === "Your Neander Split Testing workspace invitation" && link.searchParams.get("invite"));
+    link.origin === origin && message.subject === "Your Neander AB Testing workspace invitation" && link.searchParams.get("invite"));
   await app("redeem", { actor: publisher, data: { invite }, status: 403 });
   await app("send-link", { data: { email: editor.email, entry: "invite", invite } });
   const recoveryReadyAt = performance.now() + 30_000;

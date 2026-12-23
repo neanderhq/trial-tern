@@ -1,6 +1,6 @@
 {
   "slug": "trial-tern",
-  "name": "Neander Split Testing",
+  "name": "Neander AB Testing",
   "lifecycle": "in_development",
   "initialRepositoryVisibility": "private",
   "deliveryAccepted": false,

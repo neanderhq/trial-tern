@@ -43,8 +43,8 @@ export default function Application() {
     const timer = window.setTimeout(() => { setParams(readLocation()); void load(); }, 0);
     return () => clearTimeout(timer);
   }, [load]);
-  if (error) return <main id="content" className="auth"><section className="auth-card"><h1>Unable to open Neander Split Testing</h1><p role="alert">{error}</p><Button variant="outline" className="button" onClick={load}>Retry</Button></section></main>;
-  if (!params || profile === undefined) return <main id="content" className="auth"><p role="status">Opening Neander Split Testing…</p></main>;
+  if (error) return <main id="content" className="auth"><section className="auth-card"><h1>Unable to open Neander AB Testing</h1><p role="alert">{error}</p><Button variant="outline" className="button" onClick={load}>Retry</Button></section></main>;
+  if (!params || profile === undefined) return <main id="content" className="auth"><p role="status">Opening Neander AB Testing…</p></main>;
   const invite = params.get("invite") ?? "";
   if (!profile || params.has("oobCode")) return <Auth params={params} next={signed => {
     const destination = returnPath(params);
@@ -135,7 +135,7 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
   return <>
     <header className="top" data-page-header>
       <div className="top-inner">
-        <a className="brand" href={back} data-nav-brand><Mark /><span>Neander Split Testing</span></a>
+        <a className="brand" href={back} data-nav-brand><Mark /><span>Neander AB Testing</span></a>
         <nav className="top-nav" aria-label="Workspace navigation">
           <a href={back} data-ui="destination" aria-current={view !== "team" ? "page" : undefined}><FlaskConical aria-hidden="true" />Experiments</a>
           <a href={route({ ...context, view: "team" })} data-ui="destination" aria-current={view === "team" ? "page" : undefined}><Users aria-hidden="true" />Team</a>
