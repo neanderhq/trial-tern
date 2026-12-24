@@ -170,3 +170,6 @@ dialog::backdrop { background: #14201db3; }
   .project-create:not([open]) form { display: none; }
   .button, select, input:not([type="checkbox"]) { min-height: 44px; }
 }
+
+/* Product identity */
+.mark { background: #20483f; color: #fff; }
