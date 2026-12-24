@@ -58,7 +58,7 @@ Reuse an event ID when retrying the same event. Use a new ID for a separate even
 
 ## Managed verification
 
-The isolated certifier `.neander/certify.mjs` uses the staging origin and publisher mailbox supplied by the runner. It uses a second disposable test mailbox for the invited Editor, confirms the actual invitation and verification links, recovers the Editor password, and checks saved results, export history and access revocation. Staging provider calls and the runtime certificate run through the hosted workflow.
+The isolated certifier `.neander/certify.mjs` uses the staging origin and publisher mailbox supplied by the runner. It uses a second run-scoped mailbox, also supplied by the runner, for the invited Editor, confirms the actual invitation and verification links, recovers the Editor password, and checks saved results, export history and access revocation. Staging provider calls and the runtime certificate run through the hosted workflow.
 
 For manual staging acceptance, have the verified owner publish a fresh project through Neander and record the deployed revision. Run the workspace workflow above with separate synthetic actors. Capture the invitation sent through SES and the provider-managed sign-in and password reset messages. Check both inbox routes, link redemption, expiry and reissue. Inspect desktop/mobile rendering with images off, compare the HTML and plaintext invitation, then restart the app and reopen the saved data. Check the seeded and blank projects separately. Verify preview separately when managed Auth and the publisher identity binding are available before Publish.
 
