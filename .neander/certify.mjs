@@ -110,7 +110,7 @@ assert.equal((await app("profile", { actor: publisher })).workspaces.find(item =
 const invitee = { workspace, email: editor.email, role: "editor" };
 const { invitation } = await app("invite", { actor: publisher, data: invitee, status: 201 });
 const invite = await waitForLink(editorMail, editor.email, (link, message) =>
-  link.origin === origin && message.subject === "Your Trial Tern workspace invitation" && link.searchParams.get("invite"));
+  link.origin === origin && message.subject === "Your Neander AB Testing workspace invitation" && link.searchParams.get("invite"));
 await app("redeem", { actor: publisher, data: { invite }, status: 403 });
 await app("send-link", { data: { email: editor.email, entry: "invite", invite } });
 const recoveryReadyAt = performance.now() + 30_000;
