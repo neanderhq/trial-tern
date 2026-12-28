@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { POST } from "../app/api/trial/[action]/route.ts";
 import { db, transaction } from "../server/db.ts";
 import { createProject, detail, exportRun, reviewPlan, rotate, runAction, savePlan, start } from "../server/experiment.ts";
 import { invitationMessage } from "../server/mail.ts";
 import { armFor } from "../server/model.ts";
 import { comparison, summarize } from "../server/results.ts";
-import { evaluate, ingest, runtimeScope } from "../server/runtime.ts";
+import { evaluate, runtimeScope } from "../server/runtime.ts";
 import { membership } from "../server/workspace.ts";
 import { disposableDatabase } from "../scripts/disposable-db.mjs";
 import { fixture, seed } from "../scripts/seed.mjs";
@@ -130,14 +131,35 @@ test("real PostgreSQL persists the plan, enforces attribution and reconciles rep
     assert.equal(alternate.receipt, receipt);
     const result = () => mutate(detail, reviewer, { ...scope, run });
     assert.deepEqual((await result()).results.exposed, [0, 0]);
-    const send = (event, metric, token = receipt, credential = live.credential, eventRun = run) =>
-      withKey(credential, ingest, { ...input, run: eventRun, receipt: token, event, metric });
-    await assert.rejects(send("pre-1", plan.metric), { status: 409 });
-    await Promise.all(Array.from({ length: 4 }, () => send("exp-1", "$exposure")));
+    const send = async (event, metric, token = receipt, credential = live.credential, eventRun = run, status = 200) => {
+      const response = await POST(new Request("http://localhost/api/trial/event", {
+        method: "POST",
+        headers: { authorization: "Bearer " + credential, "content-type": "application/json" },
+        body: JSON.stringify({ ...input, run: eventRun, receipt: token, event, metric }),
+      }), { params: Promise.resolve({ action: "event" }) });
+      assert.equal(response.status, status);
+      return response.json();
+    };
+    await send("pre-1", plan.metric, receipt, live.credential, run, 409);
+    const exposureResponses = await Promise.all(Array.from({ length: 4 }, () => send("exp-1", "$exposure")));
+    assert.equal(exposureResponses.filter(response => !response.duplicate).length, 1);
+    for (const response of exposureResponses) {
+      assert.equal(response.accepted, true);
+      assert.equal(response.counted, true);
+    }
     assert.equal((await send("exp-2", "$exposure", receipt, live.credential, alternateRun)).counted, false);
     assert.equal((await send("goal-1", plan.metric, receipt, live.credential, alternateRun)).counted, true);
-    assert.equal((await send("goal-2", plan.metric)).counted, false);
-    await assert.rejects(send("goal-1", plan.guardrail), { status: 409 });
+    assert.deepEqual(await send("goal-2", plan.metric), { accepted: true, counted: false, duplicate: false });
+    assert.equal((await send("guardrail-1", plan.guardrail)).counted, true);
+    assert.equal((await send("guardrail-2", plan.guardrail)).counted, false);
+    const conflict = await send("goal-1", plan.guardrail, receipt, live.credential, run, 409);
+    assert.match(conflict.error, /event ID already belongs/);
+    const { rows: persisted } = await pool.query("select id, kind, counted from events where run=$1 order by kind", [run]);
+    assert.deepEqual(persisted, [
+      { id: "exp-1", kind: "exposure", counted: true },
+      { id: "guardrail-1", kind: "guardrail", counted: true },
+      { id: "goal-1", kind: "primary", counted: true },
+    ]);
     const { exposed, primary } = (await result()).results;
     assert.equal(exposed.reduce((a, b) => a + b), 1);
     assert.equal(primary.counts.reduce((a, b) => a + b), 1);
@@ -146,15 +168,15 @@ test("real PostgreSQL persists the plan, enforces attribution and reconciles rep
     await mutate(savePlan, editor, { ...scope, plan: { ...plan, allocation: 10 } });
     assert.equal((await result()).frozen.plan.allocation, 70);
     await act(runAction, editor, "pause", { ...scope, run });
-    await assert.rejects(send("exp-3", "$exposure"), { status: 409 });
+    await send("exp-3", "$exposure", receipt, live.credential, run, 409);
     await act(runAction, editor, "resume", { ...scope, run });
     const resumed = await withKey(live.credential, evaluate, input);
     assert.equal(resumed.arm, arm);
     assert.notEqual(resumed.receipt, receipt);
-    await assert.rejects(send("exp-4", "$exposure"), { status: 409 });
+    await send("exp-4", "$exposure", receipt, live.credential, run, 409);
     const rotated = await mutate(rotate, admin, context);
     assert.equal((await withKey(live.credential, evaluate, input)).enabled, false);
-    await assert.rejects(send("exp-5", "$exposure", resumed.receipt, rotated.credential), { status: 409 });
+    await send("exp-5", "$exposure", resumed.receipt, rotated.credential, run, 409);
     await act(runAction, editor, "stop", { ...scope, run });
     await assert.rejects(act(runAction, editor, "resume", { ...scope, run }), { status: 409 });
     await assert.rejects(act(runAction, editor, "decision", { ...scope, run, recommendation: "Ship" }));
@@ -176,7 +198,7 @@ test("real PostgreSQL persists the plan, enforces attribution and reconciles rep
     await readback.connect();
     try {
       assert.equal((await readback.query("select decision->>'recommendation' decision from runs where id=$1", [run])).rows[0].decision, "Retest");
-      assert.equal((await readback.query("select count(*)::int n from events")).rows[0].n, 50004);
+      assert.equal((await readback.query("select count(*)::int n from events")).rows[0].n, 50003);
     } finally { await readback.end(); }
   } finally {
     try { await closePool(); }
