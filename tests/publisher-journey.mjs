@@ -147,7 +147,15 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
           where recipient=$1`, [publisher]);
         await concurrentLinks(publisher, "signin", "signin");
         assert.deepEqual(sentEntries(publisher), ["signin", "signin"], "Sign-in resumes after the cooldown");
-        await concurrentLinks(publisher, "signin", "reset", "reset");
+
+        // Clear the cooldown while keeping both reservations inside the rolling hour.
+        await pool.query(`update identity_link_budgets
+          set attempts = array[statement_timestamp() - interval '62 seconds', statement_timestamp() - interval '31 seconds'],
+              sign_in_attempts = array[statement_timestamp() - interval '62 seconds', statement_timestamp() - interval '31 seconds']
+          where recipient=$1`, [publisher]);
+        assert.deepEqual(await requestLink(publisher, "signin"), generic);
+        assert.deepEqual(sentEntries(publisher), ["signin", "signin"], "The rolling sign-in allowance caps delivery after the cooldown");
+        await concurrentLinks(publisher, "reset", "reset");
         assert.deepEqual(sentEntries(publisher), ["signin", "signin", "reset"], "Sign-in at capacity leaves a recovery send");
 
         await concurrentLinks(unrelated, "reset", "reset");
@@ -156,7 +164,9 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
           set attempts[1] = statement_timestamp() - interval '31 seconds',
               recovery_attempts[1] = statement_timestamp() - interval '31 seconds'
           where recipient=$1`, [unrelated]);
-        await concurrentLinks(unrelated, "reset", "signin", "signin");
+        assert.deepEqual(await requestLink(unrelated, "reset"), generic);
+        assert.deepEqual(sentEntries(unrelated), ["reset"], "The rolling recovery allowance caps delivery after the cooldown");
+        await concurrentLinks(unrelated, "signin", "signin");
         assert.deepEqual(sentEntries(unrelated), ["reset", "signin"], "Recovery at capacity leaves a sign-in send");
 
         await pool.query(`update identity_link_budgets
