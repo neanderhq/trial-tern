@@ -84,8 +84,9 @@ export async function ingest(client: PoolClient, scope: Scope | null, input: Inp
     `select bool_or(kind='exposure') exposed, bool_or(kind=$3) present from events where run=$1 and subject=$2 and counted`,
     [run, opaque, kind]);
   if (kind !== "exposure" && !state.exposed) throw new Problem(409, "Record an exposure before recording an outcome.");
-  const counted = !state.present;
-  await client.query("insert into events (run,id,subject,kind,fingerprint,accepted,counted) values ($1,$2,$3,$4,$5,clock_timestamp(),$6)",
-    [run, event, opaque, kind, fingerprint, counted]);
-  return { accepted: true, counted, duplicate: false };
+  if (state.present) return { accepted: true, counted: false, duplicate: false };
+
+  await client.query("insert into events (run,id,subject,kind,fingerprint,accepted,counted) values ($1,$2,$3,$4,$5,clock_timestamp(),true)",
+    [run, event, opaque, kind, fingerprint]);
+  return { accepted: true, counted: true, duplicate: false };
 }
