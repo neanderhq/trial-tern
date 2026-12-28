@@ -12,6 +12,8 @@ export const members = pgTable("members", {
 export const identityLinkBudgets = pgTable("identity_link_budgets", {
   recipient: text().primaryKey(),
   attempts: time("attempts").array().notNull(),
+  signInAttempts: time("sign_in_attempts").array().default(sql`'{}'::timestamp with time zone[]`).notNull(),
+  recoveryAttempts: time("recovery_attempts").array().default(sql`'{}'::timestamp with time zone[]`).notNull(),
 });
 export const invitations = pgTable("invitations", {
   id: uuid().primaryKey(), workspace: uuid().notNull().references(() => workspaces.id),

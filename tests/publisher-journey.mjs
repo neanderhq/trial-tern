@@ -127,41 +127,72 @@ export async function verifyPublisher({ origin, database, start, stop, actions, 
           return { status: response.status, body: await response.json() };
         }
         const generic = { status: 200, body: { sent: true } };
-        const burst = () => Promise.all([
-          requestLink(publisher, "signin"), requestLink(publisher.toUpperCase(), "reset"),
-        ]);
-        const ageLatest = () => pool.query(`update identity_link_budgets
-          set attempts[cardinality(attempts)] = statement_timestamp() - interval '31 seconds'
-          where recipient=$1`, [publisher]);
+        async function concurrentLinks(email, ...entries) {
+          const responses = await Promise.all(entries.map((entry, index) =>
+            requestLink(index % 2 ? email.toUpperCase() : email, entry)));
+          assert.deepEqual(responses, entries.map(() => generic));
+        }
+        const sentEntries = email => actions.filter(action => action.email === email).map(action =>
+          new URL(new URL(action.href).searchParams.get("continueUrl")).searchParams.get("entry"));
 
-        assert.deepEqual(await burst(), [generic, generic]);
-        assert.deepEqual(actions.map(action => action.email), [publisher], "One send across concurrent link types and address casing");
         assert.deepEqual(await requestLink("ineligible@alderline.example", "signin"), generic);
-        assert.deepEqual(await requestLink(unrelated, "reset"), generic);
-        assert.deepEqual(actions.map(action => action.email), [publisher, unrelated], "Other eligible recipients have their own budget");
+        assert.deepEqual(actions, [], "Ineligible recipients receive no link");
+        await concurrentLinks(publisher, "signin", "signin");
+        assert.deepEqual(sentEntries(publisher), ["signin"], "Sign-in cooldown applies across concurrent requests and address casing");
 
         // Seed history at realistic intervals so the test need not wait for the cooldown.
-        await ageLatest();
-        assert.deepEqual(await requestLink(publisher.toUpperCase(), "reset"), generic);
-        assert.equal(actions.filter(action => action.email === publisher).length, 2, "A reset for the uppercase address uses the same recipient");
-        await pool.query(`update identity_link_budgets set attempts[1] = statement_timestamp() - interval '62 seconds'
+        await pool.query(`update identity_link_budgets
+          set attempts[1] = statement_timestamp() - interval '31 seconds',
+              sign_in_attempts[1] = statement_timestamp() - interval '31 seconds'
           where recipient=$1`, [publisher]);
-        await ageLatest();
-        assert.deepEqual(await requestLink(publisher, "signin"), generic);
-        assert.equal(actions.filter(action => action.email === publisher).length, 3, "Sends resume after the cooldown");
-        await pool.query(`update identity_link_budgets set attempts[1:2] = array[
-          statement_timestamp() - interval '93 seconds', statement_timestamp() - interval '62 seconds'
-        ] where recipient=$1`, [publisher]);
-        await ageLatest();
-        assert.deepEqual(await burst(), [generic, generic]);
-        assert.equal(actions.filter(action => action.email === publisher).length, 3, "Three sends within the rolling hour");
+        await concurrentLinks(publisher, "signin", "signin");
+        assert.deepEqual(sentEntries(publisher), ["signin", "signin"], "Sign-in resumes after the cooldown");
+        await concurrentLinks(publisher, "signin", "reset", "reset");
+        assert.deepEqual(sentEntries(publisher), ["signin", "signin", "reset"], "Sign-in at capacity leaves a recovery send");
 
-        await pool.query(`update identity_link_budgets set attempts[1] = statement_timestamp() - interval '61 minutes'
+        await concurrentLinks(unrelated, "reset", "reset");
+        assert.deepEqual(sentEntries(unrelated), ["reset"], "A separate eligible recipient has an independent budget");
+        await pool.query(`update identity_link_budgets
+          set attempts[1] = statement_timestamp() - interval '31 seconds',
+              recovery_attempts[1] = statement_timestamp() - interval '31 seconds'
+          where recipient=$1`, [unrelated]);
+        await concurrentLinks(unrelated, "reset", "signin", "signin");
+        assert.deepEqual(sentEntries(unrelated), ["reset", "signin"], "Recovery at capacity leaves a sign-in send");
+
+        await pool.query(`update identity_link_budgets
+          set attempts = array[
+                statement_timestamp() - interval '93 seconds', statement_timestamp() - interval '62 seconds',
+                statement_timestamp() - interval '31 seconds'
+              ],
+              sign_in_attempts = array[statement_timestamp() - interval '93 seconds', statement_timestamp() - interval '62 seconds'],
+              recovery_attempts = array[statement_timestamp() - interval '31 seconds']
           where recipient=$1`, [publisher]);
-        assert.deepEqual(await burst(), [generic, generic]);
-        assert.equal(actions.filter(action => action.email === publisher).length, 4, "One send becomes available as the oldest reservation expires");
+        await concurrentLinks(publisher, "signin", "reset", "signin", "reset");
+        assert.deepEqual(sentEntries(publisher), ["signin", "signin", "reset"], "The combined ceiling holds under concurrency after both cooldowns");
+
+        await pool.query(`update identity_link_budgets
+          set attempts[1] = statement_timestamp() - interval '61 minutes',
+              sign_in_attempts[1] = statement_timestamp() - interval '61 minutes'
+          where recipient=$1`, [publisher]);
+        await concurrentLinks(publisher, "signin", "reset", "signin");
+        assert.deepEqual(sentEntries(publisher), ["signin", "signin", "reset", "signin"], "One send becomes available as the oldest reservation expires");
+
+        // A row from before per-flow tracking still counts against the combined ceiling.
+        await pool.query("delete from identity_link_budgets where recipient=$1", [publisher]);
+        await pool.query(`insert into identity_link_budgets (recipient, attempts) values ($1, array[
+          statement_timestamp() - interval '93 seconds', statement_timestamp() - interval '62 seconds',
+          statement_timestamp() - interval '31 seconds'
+        ])`, [publisher]);
+        await concurrentLinks(publisher, "signin", "reset");
+        assert.deepEqual(sentEntries(publisher), ["signin", "signin", "reset", "signin"], "Existing reservations count against the combined ceiling");
+        await pool.query(`update identity_link_budgets set attempts = array[
+          statement_timestamp() - interval '63 minutes', statement_timestamp() - interval '62 minutes',
+          statement_timestamp() - interval '61 minutes'
+        ] where recipient=$1`, [publisher]);
+        await concurrentLinks(publisher, "signin", "reset", "signin", "reset");
+        assert.deepEqual(sentEntries(publisher).slice(4).sort(), ["reset", "signin"], "Both flows can reserve concurrently after legacy history expires");
       });
-      console.log("Identity link send budget passed: shared cooldown, rolling cap, separate recipients, and generic responses.");
+      console.log("Identity link send budget passed: reserved capacity in both directions, rolling ceiling under concurrency, existing reservations, and generic responses.");
     } finally {
       await pool.query("delete from identity_link_budgets where recipient in ($1, $2)", [publisher, unrelated]);
       await pool.query("delete from members where workspace=$1", [workspace]);

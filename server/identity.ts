@@ -105,20 +105,31 @@ export async function publisherEmail() {
   }
 }
 
-async function reserveLinkSend(recipient: string) {
-  // Keep the last three reservations. The upsert checks and reserves in one
-  // statement so different link types and app instances use the same budget.
+async function reserveLinkSend(recipient: string, recovery: boolean) {
+  // Setup and invitation verification send sign-in links too.
+  const flowAttempts = recovery ? "recovery_attempts" : "sign_in_attempts";
+  const flowLimit = recovery ? 1 : 2;
+  // Both flows reserve on the same row. The combined history also counts
+  // reservations made before per-flow tracking was added. Keep it ordered
+  // even when concurrent statements acquire the row in a different order.
   const { rowCount } = await db().query(`
-    insert into identity_link_budgets as budget (recipient, attempts)
-    values ($1, array[statement_timestamp()])
+    insert into identity_link_budgets as budget (recipient, attempts, ${flowAttempts})
+    values ($1, array[statement_timestamp()], array[statement_timestamp()])
     on conflict (recipient) do update
-    set attempts = array_append(
-      case when cardinality(budget.attempts) = 3 then budget.attempts[2:3] else budget.attempts end,
-      excluded.attempts[1]
-    )
-    where budget.attempts[cardinality(budget.attempts)] <= excluded.attempts[1] - interval '30 seconds'
+    set
+      attempts = array_append(
+        case when cardinality(budget.attempts) = 3 then budget.attempts[2:3] else budget.attempts end,
+        greatest(excluded.attempts[1], budget.attempts[cardinality(budget.attempts)])
+      ),
+      ${flowAttempts} = array_append(
+        case when cardinality(budget.${flowAttempts}) = $2 then budget.${flowAttempts}[2:] else budget.${flowAttempts} end,
+        excluded.attempts[1]
+      )
+    where (cardinality(budget.${flowAttempts}) = 0
+      or budget.${flowAttempts}[cardinality(budget.${flowAttempts})] <= excluded.attempts[1] - interval '30 seconds')
+      and (cardinality(budget.${flowAttempts}) < $2 or budget.${flowAttempts}[1] <= excluded.attempts[1] - interval '1 hour')
       and (cardinality(budget.attempts) < 3 or budget.attempts[1] <= excluded.attempts[1] - interval '1 hour')
-  `, [recipient]);
+  `, [recipient, flowLimit]);
   return rowCount === 1;
 }
 
@@ -138,7 +149,7 @@ export async function sendLink(email: string, entry: "setup" | "invite" | "signi
   if (entry === "invite" && invite) next.searchParams.set("invite", invite);
   // Reserve before contacting the provider. Failed or ambiguous dispatches
   // also consume budget because the provider may already have sent the link.
-  if (!await reserveLinkSend(email)) return { sent: true };
+  if (!await reserveLinkSend(email, entry === "reset")) return { sent: true };
   const { ok, value } = await identity("sendOobCode", entry === "reset"
     ? { requestType: "PASSWORD_RESET", email, continueUrl: next.href }
     : { requestType: "EMAIL_SIGNIN", email, continueUrl: next.href, canHandleCodeInApp: true });
