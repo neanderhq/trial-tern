@@ -160,7 +160,7 @@ try {
   assert.equal(page.url(), deepLink);
   await page.goto(origin + base);
   await page.getByRole("link", { name: "First project checklist", exact: true }).waitFor();
-  assert.equal(await page.title(), "Trial Tern");
+  await expect(page).toHaveTitle("Experiments · Trial Tern");
   assert.equal((await fetch(new URL(await page.locator('script[src^="/_next/static/"]').first().getAttribute("src"), origin))).status, 200);
   await page.screenshot({ path: directory + "/workspace.png", fullPage: true });
   await page.getByRole("link", { name: "First project checklist", exact: true }).click();
@@ -203,14 +203,30 @@ try {
     } finally { await guest.close(); }
 
     async function activeDestination(nav, name) {
+      const workspace = nav === workspaceNav;
+      const phone = workspace && await menu.isVisible();
+      if (phone) await menu.click();
       const active = nav.getByRole("link", { name, exact: true });
       await expect(active).toHaveAttribute("aria-current", "page");
-      await expect(active).toHaveCSS("background-color", "rgb(239, 246, 255)");
-      await expect(active).toHaveCSS("font-weight", "600");
-      await expect(active.locator("svg")).toHaveCSS("color", "rgb(29, 78, 216)");
+      const highlight = workspace ? page.locator("[data-app-sidebar]:visible > [data-slide-mark]") : active;
+      await expect(highlight).toHaveCSS("background-color", "rgb(239, 246, 255)");
+      if (workspace) {
+        await expect.poll(async () => {
+          const box = await active.boundingBox();
+          const mark = await highlight.boundingBox();
+          return box && mark && Math.abs(box.y - mark.y) < 2 && Math.abs(box.height - mark.height) < 2;
+        }).toBe(true);
+      }
+      await expect(active).toHaveCSS("font-weight", workspace ? "500" : "600");
+      await expect(active.locator("svg")).toHaveCSS("color", workspace ? "rgb(23, 23, 23)" : "rgb(29, 78, 216)");
       assert.equal(await nav.locator('[aria-current="page"]').count(), 1);
+      if (phone) {
+        await page.keyboard.press("Escape");
+        await expect(nav).toBeHidden();
+      }
     }
-    const workspaceNav = page.getByRole("navigation", { name: "Workspace navigation" });
+    const menu = page.getByRole("button", { name: "Open menu" });
+    const workspaceNav = page.getByRole("navigation", { name: "Main navigation" });
     const experimentNav = page.getByRole("navigation", { name: "Experiment sections" });
     for (const [width, height] of [[375, 812], [1440, 900], [820, 900], [1280, 600], [375, 600]]) {
       await page.setViewportSize({ width, height });
@@ -229,9 +245,10 @@ try {
       await page.goto(origin + base);
       await page.getByRole("link", { name: "First project checklist", exact: true }).waitFor();
       await page.mouse.move(0, 0);
-      assert.match(await page.getByRole("link", { name: "New experiment" }).evaluate(el => getComputedStyle(el).backgroundImage), /rgb\(23, 105, 176\)/);
+      await expect(page.getByRole("link", { name: "New experiment" })).toHaveCSS("background-color", "rgb(37, 99, 235)");
       await inspect("register", width, height);
-      await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("link", { name: "Team" }).click();
+      if (await menu.isVisible()) await menu.click();
+      await workspaceNav.getByRole("link", { name: "Team" }).click();
       await page.getByRole("heading", { name: "Workspace team" }).waitFor();
       await activeDestination(workspaceNav, "Team");
       await inspect("team", width, height);
@@ -312,6 +329,7 @@ try {
     assert.ok(savedRun.history.some(event =>
       event.action === "Exported CSV" && event.run === savedRun.run.id && event.reason === savedRun.results.cutoff));
 
+    if (await menu.isVisible()) await menu.click();
     await workspaceNav.getByRole("link", { name: "Team" }).click();
     await page.getByLabel("Email", { exact: true }).fill("invited@alderline.example");
     await page.getByRole("button", { name: "Send invitation" }).click();

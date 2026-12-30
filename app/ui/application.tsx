@@ -1,5 +1,6 @@
 "use client";
 
+import { AppShell } from "../house/app-shell";
 import { FlaskConical, Users, ClipboardList, ChartNoAxesColumn, Code, History } from "lucide-react";
 import { Button } from "./primitives/button";
 import { Input } from "./primitives/input";
@@ -132,31 +133,24 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
   }
 
   const display = list.filter(item => [item.title, item.metric, item.state ?? item.review].some(value => value.toLowerCase().includes(filter.toLowerCase())));
-  return <>
-    <header className="top" data-page-header>
-      <div className="top-inner">
-        <a className="brand" href={back} data-nav-brand><Mark /><span>Trial Tern</span></a>
-        <nav className="top-nav" aria-label="Workspace navigation">
-          <a href={back} data-ui="destination" aria-current={view !== "team" ? "page" : undefined}><FlaskConical aria-hidden="true" />Experiments</a>
-          <a href={route({ ...context, view: "team" })} data-ui="destination" aria-current={view === "team" ? "page" : undefined}><Users aria-hidden="true" />Team</a>
-        </nav>
-        <details className="account" onKeyDown={event => {
-          if (event.key === "Escape" && event.currentTarget.open) {
-            event.currentTarget.open = false;
-            event.currentTarget.querySelector("summary")?.focus();
-          }
-        }}><summary aria-label={`Account menu for ${profile.email}`}>{profile.email[0].toUpperCase()}</summary>
-          <div className="account-menu">
-            <strong>{profile.email}</strong><small>{workspace.name} · {workspace.role}</small>
-            <details><summary>Set account password</summary><Form label="Set password" onSave={async data => {
+  const teamUrl = route({ ...context, view: "team" });
+  return <AppShell
+    brand={{name:"Trial Tern", href:back, mark:<Mark />}}
+    workspace={{name:workspace.name}}
+    groups={[{caption:"Workspace",items:[
+      {href:back,label:"Experiments",icon:FlaskConical},
+      {href:teamUrl,label:"Team",icon:Users}
+    ]}]}
+    account={{email:profile.email,role:workspace.role,signOut:async()=>{
+      try { await request("sign-out", { data: {} }); window.location.reload(); }
+      catch(error) { setStatus(message(error)); }
+    }}}
+    crumbs={[{label:workspace.name,href:back},{label:view==="team"?"Team":"Experiments"}]}
+    current={view==="team"?teamUrl:back}
+    headerEnd={<div className="password-action"><details><summary>Set account password</summary><Form label="Set password" onSave={async data => {
               await request("set-password", { data }); setStatus("Password updated.");
-            }}><Field label="New password"><Input type="password" name="password" required minLength={12} maxLength={128} autoComplete="new-password" /></Field></Form></details>
-            <Button variant="link" className="link-button" onClick={async () => { await request("sign-out", { data: {} }); window.location.reload(); }}>Sign out</Button>
-          </div>
-        </details>
-      </div>
-    </header>
-    <main id="content" className="content">
+            }}><Field label="New password"><Input type="password" name="password" required minLength={12} maxLength={128} autoComplete="new-password" /></Field></Form></details></div>}>
+    <div id="content" data-content-enter="">
       <div className="scope">
         <nav aria-label="Location" className="breadcrumb">
           {profile.workspaces.length > 1 ? <select aria-label="Workspace" value={workspace.id}
@@ -248,6 +242,6 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
             </section>
           </>}
         </>}
-    </main>
-  </>;
+    </div>
+  </AppShell>;
 }

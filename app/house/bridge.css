@@ -1,0 +1,55 @@
+/* Existing application controls mapped to the shared workspace palette. */
+body { background: var(--background); color: var(--foreground); font-size: 14px; line-height: 1.5; }
+html.dark { color-scheme: dark; }
+:where(button, a, input, textarea, select):focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+:is(.auth, .authPage, .auth-page, .login-shell) {
+  display: grid; justify-items: center; align-content: center; gap: 20px;
+  min-height: 100dvh; background: var(--muted); padding: 24px 16px; color: var(--foreground);
+}
+:is(.auth-stack, .authColumn:not(.setupCard), .login-column, .auth-card, .authCard, .login-card) {
+  box-sizing: border-box; width: min(100%, 420px); min-width: 0; margin-inline: auto;
+}
+:is(.auth-card, .authCard, .login-card) {
+  border: 1px solid var(--border); border-radius: 16px; background: var(--card); color: var(--card-foreground);
+  box-shadow: 0 2px 6px rgb(0 0 0 / .05);
+}
+:is(.auth, .authPage, .auth-page, .login-shell) h1 { font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -.035em; }
+:is(.auth, .authPage, .auth-page, .login-shell) form button[type="submit"] {
+  background: var(--primary); border-color: var(--primary); color: var(--primary-foreground);
+  min-height: 40px; border-radius: 9px; width: 100%;
+}
+:is(.auth, .authPage, .auth-page, .login-shell) form button[type="submit"]:hover { background: var(--primary-hover); }
+body :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),textarea,select) {
+  border-color: var(--border); color: var(--foreground); background-color: var(--background);
+}
+body :is(th,td) { border-color: var(--border); }
+body thead th { color: var(--muted-foreground); background: var(--sidebar); font-size: 12px; font-weight: 500; }
+body tbody tr:hover { background-color: var(--muted); }
+body :is(.tabs, .segmented, [role=tablist]) { max-width: 100%; flex-wrap: nowrap; overflow-x: auto; }
+body :is(.tabs, .segmented, [role=tablist]) > :is(a,button) { flex: 0 0 auto; white-space: nowrap; }
+body [data-app-sidebar] a { text-decoration: none; }
+body [data-app-sidebar] button, body [data-side-icon] { border: none; font: inherit; }
+@media(max-width: 640px) {
+  body :is(.auth-card, .authCard, .login-card) { max-width: calc(100vw - 32px); }
+  body :is(.auth, .authPage, .auth-page, .login-shell) input { min-height: 44px; font-size: 16px; }
+}
+:root { --product-mark:#dbeafe; --font-body:system-ui,sans-serif; }
+.password-action { position:relative; font-size:13px; }
+.password-action summary { cursor:pointer; list-style:none; padding:8px; border-radius:8px; background:var(--muted); }
+.password-action form { position:absolute; top:44px; right:0; padding:16px; width:min(310px,85vw); background:var(--popover); border:1px solid var(--border); border-radius:12px; box-shadow:0 8px 28px #0002; }
+.auth-card .brand { justify-content:center; }
+.auth-card h1 { text-align:center; }
+.auth-card .muted { text-align:center; }
+.card,.register-table,.register-table td,.table-footer,.scope,.segmented a[aria-current],.button:not(.primary) { background:var(--card);color:var(--foreground); }
+.dark :is(.link-button,a:not([data-ui]),.breadcrumb,.auth-links button,.segmented a) { color:var(--foreground); }
+.card { border-radius:14px; }
+body .button.primary { background:var(--primary); border-color:var(--primary); }
+body .button.primary:hover {background:var(--primary-hover);}
+[data-app-content] .scope {gap:16px;flex-wrap:wrap;}
+@media(max-width:640px){.password-action summary { font-size:12px; white-space:nowrap; }.segmented{width:100%;display:flex}.segmented a{flex:1;text-align:center}}
+.sr-only {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;}
+.segmented {background:var(--muted)}
+.segmented a[aria-current] {background:var(--segment-active);color:var(--foreground)}
+.dark .scope {background:transparent}
+.dark .segmented a:not([aria-current]) {color:var(--muted-foreground)}
+.dark .scope .segmented a[aria-current] {background:var(--segment-active)}
