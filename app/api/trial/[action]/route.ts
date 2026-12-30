@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { invitationPattern } from "../../../../lib/continuation";
-import { transaction } from "../../../../server/db";
-import { claim, invite, manageTeam, membership, profile, redeem, team, type Input } from "../../../../server/workspace";
-import { cookieToken, emailSchema, origin, sendLink, session, setPassword, signIn, updatePassword, verify } from "../../../../server/identity";
-import { createProject, detail, exportRun, projects, register, reviewPlan, rotate, runAction, savePlan, start } from "../../../../server/experiment";
-import { baseline, evaluate, ingest, runtimeScope, sampleScope } from "../../../../server/runtime";
-import { id, Problem, text } from "../../../../server/model";
+import { invitationPattern } from "../../../../lib/continuation.ts";
+import { transaction } from "../../../../server/db.ts";
+import { claim, invite, manageTeam, membership, profile, redeem, team, type Input } from "../../../../server/workspace.ts";
+import { cookieToken, emailSchema, origin, sendLink, session, setPassword, signIn, updatePassword, verify } from "../../../../server/identity.ts";
+import { createProject, detail, exportRun, projects, register, reviewPlan, rotate, runAction, savePlan, start } from "../../../../server/experiment.ts";
+import { baseline, evaluate, ingest, runtimeScope, sampleScope } from "../../../../server/runtime.ts";
+import { id, Problem, text } from "../../../../server/model.ts";
 
 export const dynamic = "force-dynamic";
 const inputSchema = z.record(z.string(), z.unknown());

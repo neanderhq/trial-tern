@@ -1,0 +1,2 @@
+ALTER TABLE "identity_link_budgets" ADD COLUMN "sign_in_attempts" timestamp with time zone[] DEFAULT '{}'::timestamp with time zone[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "identity_link_budgets" ADD COLUMN "recovery_attempts" timestamp with time zone[] DEFAULT '{}'::timestamp with time zone[] NOT NULL;
