@@ -3,7 +3,7 @@ import "./style.css";
 import type { ReactNode } from "react";
 
 export const metadata = {
-  title: "Trial Tern",
+  title: "Neander AB Testing",
   description: "Plan product experiments, measure outcomes and record decisions.",
   referrer: "no-referrer",
 };

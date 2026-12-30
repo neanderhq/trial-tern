@@ -14,10 +14,10 @@ export function Auth({ params, next }: { params: URLSearchParams; next: (profile
   const [mode, setMode] = useState(initial);
   const [status, setStatus] = useState("");
   const reset = mode === "reset" || params.get("mode") === "resetPassword";
-  const title = reset ? "Reset your password" : mode === "setup" ? "Set up Trial Tern" : mode === "invite" || invite ? "Join your workspace" : "Sign in to Trial Tern";
+  const title = reset ? "Reset your password" : mode === "setup" ? "Set up Neander AB Testing" : mode === "invite" || invite ? "Join your workspace" : "Sign in to Neander AB Testing";
   return <main id="content" className="auth">
     <section className="auth-card" data-auth-brand>
-      <div className="brand"><Mark /> Trial Tern</div>
+      <div className="brand"><Mark /> Neander AB Testing</div>
       <h1>{title}</h1>
       <p className="muted">{reset ? "Use the verified email for your account."
         : mode === "setup" ? "Use the verified email you used to publish this application in Neander."
@@ -49,7 +49,7 @@ export function Auth({ params, next }: { params: URLSearchParams; next: (profile
 export function Welcome({ profile, invite, refresh }: { profile: Profile; invite: string; refresh: () => Promise<void> }) {
   return <main id="content" className="auth">
     <section className="auth-card">
-      <div className="brand"><Mark /> Trial Tern</div>
+      <div className="brand"><Mark /> Neander AB Testing</div>
       <h1>{invite ? "Accept workspace invitation" : profile.claimed ? "Workspace access required" : "Create your first workspace"}</h1>
       <p className="muted">Signed in as {profile.email}</p>
       {invite ? <Form label="Accept invitation" onSave={async () => {

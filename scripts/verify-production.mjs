@@ -160,7 +160,7 @@ try {
   assert.equal(page.url(), deepLink);
   await page.goto(origin + base);
   await page.getByRole("link", { name: "First project checklist", exact: true }).waitFor();
-  assert.equal(await page.title(), "Trial Tern");
+  assert.equal(await page.title(), "Neander AB Testing");
   assert.equal((await fetch(new URL(await page.locator('script[src^="/_next/static/"]').first().getAttribute("src"), origin))).status, 200);
   await page.screenshot({ path: directory + "/workspace.png", fullPage: true });
   await page.getByRole("link", { name: "First project checklist", exact: true }).click();
