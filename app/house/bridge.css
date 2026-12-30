@@ -1,3 +1,4 @@
+@import "./actions-and-data.css";
 /* Existing application controls mapped to the shared workspace palette. */
 body { background: var(--background); color: var(--foreground); font-size: 14px; line-height: 1.5; }
 html.dark { color-scheme: dark; }
@@ -33,7 +34,7 @@ body [data-app-sidebar] button, body [data-side-icon] { border: none; font: inhe
   body :is(.auth-card, .authCard, .login-card) { max-width: calc(100vw - 32px); }
   body :is(.auth, .authPage, .auth-page, .login-shell) input { min-height: 44px; font-size: 16px; }
 }
-:root { --product-mark:#dbeafe; --font-body:system-ui,sans-serif; }
+:root { --product-mark:#dbeafe; --product-mark-foreground:#1d4ed8; --font-body:system-ui,sans-serif; }
 .password-action { position:relative; font-size:13px; }
 .password-action summary { cursor:pointer; list-style:none; padding:8px; border-radius:8px; background:var(--muted); }
 .password-action form { position:absolute; top:44px; right:0; padding:16px; width:min(310px,85vw); background:var(--popover); border:1px solid var(--border); border-radius:12px; box-shadow:0 8px 28px #0002; }
@@ -53,3 +54,36 @@ body .button.primary:hover {background:var(--primary-hover);}
 .dark .scope {background:transparent}
 .dark .segmented a:not([aria-current]) {color:var(--muted-foreground)}
 .dark .scope .segmented a[aria-current] {background:var(--segment-active)}
+
+[data-auth-page] [data-ui="brand-mark"] { color:var(--product-mark-foreground); background: var(--product-mark, var(--muted)); border-radius:50%; }
+[data-auth-page] [data-ui="brand-mark"] img {width:44px;height:44px}
+[data-auth-page] [data-auth-card] button[data-auth-reveal] {min-width:0;box-shadow:none}
+
+/* The outer card owns the edge. The viewport alone owns scrolling. */
+body :is(.card,[data-slot="card"],[data-panel]):has([data-table-scroll]) {
+  min-width:0; border:1px solid var(--border); border-radius:14px;
+  box-shadow:none; overflow:clip; background:var(--card);
+}
+body [data-table-scroll] {display:block; min-width:0; max-width:100%; overflow:auto; box-shadow:none;}
+body :is(.card,[data-slot="card"],[data-panel]) [data-table-scroll] {
+  border:0; border-radius:0; margin:0; background:transparent;
+}
+body [data-table-scroll] table {width:100%; border:0; box-shadow:none; border-radius:0;}
+body [data-table-scroll] thead th {background:var(--muted);color:color-mix(in srgb,var(--muted-foreground) 85%,var(--foreground));box-shadow:none;border-radius:0;}
+body [data-table-scroll] tr:last-child > td {border-bottom:0;}
+body [data-slot="tabs-list"][data-variant="default"] {
+  display:inline-flex; align-items:center; width:fit-content; max-width:100%; min-height:36px;
+  padding:3px; gap:2px; border:0; border-radius:9px; background:var(--muted); overflow-x:auto; box-shadow:none;
+}
+body [data-slot="tabs-list"][data-variant="default"] > [data-slot="tabs-trigger"] {
+  flex:none; padding:0 12px; min-height:30px; height:30px; display:inline-flex; align-items:center;
+  gap:6px; justify-content:center; white-space:nowrap; font-size:14px; font-weight:500;
+  text-decoration:none; border:0; border-radius:6px; background:transparent; box-shadow:none;
+}
+body [data-slot="tabs-list"] > [data-slide-mark] {border-radius:6px;background:var(--segment-active);box-shadow:0 1px 2px #0002;}
+body [data-slot="tabs-list"]:not([data-slide-ready]) > [data-state="active"] {background:var(--segment-active);}
+
+[data-record-row] { position: relative; }
+[data-record-row]:is(:hover,:focus-within) > :is(td,th) { background: var(--muted); }
+[data-record-row] a::after { content: ""; position: absolute; inset: 0; }
+[data-record-row] .rowSelect { position: relative; z-index: 1; }

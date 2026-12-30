@@ -1,5 +1,7 @@
 "use client";
 
+import { Segments } from "../house/segments";
+import { TableScroll } from "../house/table-scroll";
 import { AppShell } from "../house/app-shell";
 import { FlaskConical, Users, ClipboardList, ChartNoAxesColumn, Code, History } from "lucide-react";
 import { Button } from "./primitives/button";
@@ -44,8 +46,8 @@ export default function Application() {
     const timer = window.setTimeout(() => { setParams(readLocation()); void load(); }, 0);
     return () => clearTimeout(timer);
   }, [load]);
-  if (error) return <main id="content" className="auth"><section className="auth-card"><h1>Unable to open Trial Tern</h1><p role="alert">{error}</p><Button variant="outline" className="button" onClick={load}>Retry</Button></section></main>;
-  if (!params || profile === undefined) return <main id="content" className="auth"><p role="status">Opening Trial Tern…</p></main>;
+  if (error) return <main id="content" className="auth"><section className="auth-card"><h1>Unable to open Neander AB Testing</h1><p role="alert">{error}</p><Button variant="outline" className="button" onClick={load}>Retry</Button></section></main>;
+  if (!params || profile === undefined) return <main id="content" className="auth"><p role="status">Opening Neander AB Testing…</p></main>;
   const invite = params.get("invite") ?? "";
   if (!profile || params.has("oobCode")) return <Auth params={params} next={signed => {
     const destination = returnPath(params);
@@ -135,7 +137,7 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
   const display = list.filter(item => [item.title, item.metric, item.state ?? item.review].some(value => value.toLowerCase().includes(filter.toLowerCase())));
   const teamUrl = route({ ...context, view: "team" });
   return <AppShell
-    brand={{name:"Trial Tern", href:back, mark:<Mark />}}
+    brand={{name:"Neander AB Testing", href:back, mark:<Mark />}}
     workspace={{name:workspace.name}}
     groups={[{caption:"Workspace",items:[
       {href:back,label:"Experiments",icon:FlaskConical},
@@ -160,9 +162,8 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
             onChange={event => window.location.assign(route({ workspace: workspace.id, project: event.target.value, env: environment }))}>
             {projects.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></>}
         </nav>
-        <nav className="segmented" aria-label="Environment">
-          {Object.entries(envs).map(([value, label]) => <a key={value} href={environmentHref(value)} aria-current={environment === value ? "page" : undefined}>{label}</a>)}
-        </nav>
+        <Segments label="Environment" value={environment} options={Object.entries(envs).map(([value,label]) =>
+          ({value,label,href:environmentHref(value)}))} />
       </div>
       {status && <p className="notice" role="status">{status}</p>}
       {loading ? <p role="status">Loading workspace…</p> : error ? <section className="card padded"><h1>Unable to open this view</h1><p role="alert">{error}</p>
@@ -204,7 +205,7 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
           <section className="card padded"><PlanForm owner={profile.uid} members={team.members} save={data => save("save-plan", data)} /></section>
         </> : <>
           <div className="page-heading"><div><h1>Experiments</h1><p>Plan, evaluate, and record decisions on product experiments.</p></div>
-            {canEdit && project && <a className="button primary" href={route({ ...context, view: "new" })}>+ New experiment</a>}
+            {canEdit && project && <Button asChild><a href={route({ ...context, view: "new" })}>+ New experiment</a></Button>}
           </div>
           {!project ? <section className="card empty"><h2>Create your first project</h2><p className="muted">Projects keep experiments and their environments together.</p>
             {canEdit && <Form label="Create project" onSave={async data => {
@@ -222,9 +223,9 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
               </details>}
             </div>
             <section className="card table-card" aria-label="Experiment register">
-              {display.length ? <div className="table-scroll" data-table-frame role="region" tabIndex={0} aria-label="Experiments table">
+              {display.length ? <TableScroll role="region" tabIndex={0} aria-label="Experiments table">
                 <table className="register-table"><thead><tr><th scope="col" data-column-header>Experiment</th><th scope="col" data-column-header>Status</th><th scope="col" className="register-wide" data-column-header>Owner</th><th scope="col" className="register-wide" data-column-header>Revision</th></tr></thead>
-                  <tbody>{display.map(item => <tr key={item.id}>
+                  <tbody>{display.map(item => <tr data-record-row key={item.id}>
                     <th scope="row"><a href={route({ ...context, experiment: item.id, view: item.run && item.current_review !== "pending" ? "results" : "plan" })}>{item.title}</a><small>{item.metric}</small>
                       <small className="register-compact">{item.owner_email ?? "Former member"} · Revision {item.revision}
                         {item.current_revision !== item.revision && ` · Latest ${item.current_revision} ${item.current_review}`}</small>
@@ -234,7 +235,7 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
                     <td className="register-wide">{item.revision}
                       {item.current_revision !== item.revision && <small>Latest {item.current_revision} · {item.current_review}</small>}</td>
                   </tr>)}</tbody></table>
-              </div> : <div className="empty" data-empty-state><h2>{filter ? "No matching experiments" : "No experiments in this environment"}</h2>
+              </TableScroll> : <div className="empty" data-empty-state><h2>{filter ? "No matching experiments" : "No experiments in this environment"}</h2>
                 <p className="muted">{filter ? "Clear the filter to see all experiments." : "Create a draft or choose another environment."}</p>
                 {filter && <Button variant="outline" className="button" onClick={() => setFilter("")}>Clear filter</Button>}
               </div>}

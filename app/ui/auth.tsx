@@ -1,5 +1,7 @@
 "use client";
 
+import { SignInPage } from "../house/auth";
+import { message } from "./client";
 import { Button } from "./primitives/button";
 import { Input } from "./primitives/input";
 import { useState } from "react";
@@ -14,10 +16,24 @@ export function Auth({ params, next }: { params: URLSearchParams; next: (profile
   const [mode, setMode] = useState(initial);
   const [status, setStatus] = useState("");
   const reset = mode === "reset" || params.get("mode") === "resetPassword";
-  const title = reset ? "Reset your password" : mode === "setup" ? "Set up Trial Tern" : mode === "invite" || invite ? "Join your workspace" : "Sign in to Trial Tern";
+  const [busy, setBusy] = useState(false);
+  if (!invite && !code && !reset && ["signin", "password"].includes(mode)) {
+    return <SignInPage busy={busy} error={status} recover={() => { setStatus(""); setMode("reset"); }}
+      onSubmit={async event => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        setBusy(true);
+        setStatus("");
+        try {
+          next(await request<Profile>("sign-in", { data: { email: form.get("email"), password: form.get("password"), method: "password", code: "" } }));
+        } catch (error) { setStatus(message(error)); }
+        finally { setBusy(false); }
+      }} />;
+  }
+  const title = reset ? "Reset your password" : mode === "setup" ? "Set up Neander AB Testing" : mode === "invite" || invite ? "Join your workspace" : "Sign in to Neander AB Testing";
   return <main id="content" className="auth">
     <section className="auth-card" data-auth-brand>
-      <div className="brand"><Mark /> Trial Tern</div>
+      <div className="brand"><Mark /> Neander AB Testing</div>
       <h1>{title}</h1>
       <p className="muted">{reset ? "Use the verified email for your account."
         : mode === "setup" ? "Use the verified email you used to publish this application in Neander."
@@ -38,7 +54,7 @@ export function Auth({ params, next }: { params: URLSearchParams; next: (profile
       </Form>
       {status && <p role="status" className="notice">{status}</p>}
       {!code && <nav className="auth-links" aria-label="Sign-in options">
-        {([["signin", "Email link"], ["password", "Use a password"], ["setup", "Set up as publisher"], ["reset", "Recover password"]] as const)
+        {([["password", "Back to sign in"]] as const)
           .filter(([key]) => mode !== key).map(([key, label]) => <Button variant="link" className="link-button" key={key} onClick={() => { setMode(key); setStatus(""); }}>{label}</Button>)}
       </nav>}
       {code && <a href={returnPath(params, initial)}>Request a new link</a>}
@@ -49,7 +65,7 @@ export function Auth({ params, next }: { params: URLSearchParams; next: (profile
 export function Welcome({ profile, invite, refresh }: { profile: Profile; invite: string; refresh: () => Promise<void> }) {
   return <main id="content" className="auth">
     <section className="auth-card">
-      <div className="brand"><Mark /> Trial Tern</div>
+      <div className="brand"><Mark /> Neander AB Testing</div>
       <h1>{invite ? "Accept workspace invitation" : profile.claimed ? "Workspace access required" : "Create your first workspace"}</h1>
       <p className="muted">Signed in as {profile.email}</p>
       {invite ? <Form label="Accept invitation" onSave={async () => {

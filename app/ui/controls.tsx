@@ -7,7 +7,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { entries, message } from "./client";
 
 export function Mark() {
-  return <span className="mark" aria-hidden="true"><Bird size={16} strokeWidth={1.8} /></span>;
+  return <Bird aria-hidden="true" size={16} strokeWidth={1.8} />;
 }
 
 export function Badge({ value }: { value: string }) {
