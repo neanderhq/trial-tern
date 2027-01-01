@@ -1,13 +1,16 @@
 "use client";
+import { drawerForm, DrawerBody, DrawerFooter } from "./modal-parts";
+import { DialogClose } from "./primitives/dialog";
+import AppMarkImage from "next/image";
 
-import { Bird } from "lucide-react";
 import { Button } from "./primitives/button";
 import { Textarea } from "./primitives/textarea";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./primitives/dialog";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { entries, message } from "./client";
 
 export function Mark() {
-  return <Bird aria-hidden="true" size={16} strokeWidth={1.8} />;
+  return <AppMarkImage unoptimized data-brand-mark="" src="/product-mark.svg?v=c0f4a6b8768d" width={28} height={28} alt="" />;
 }
 
 export function Badge({ value }: { value: string }) {
@@ -19,11 +22,11 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   return <label data-field-label><span>{label}</span>{children}</label>;
 }
 
-export function Form({ onSave, children, label, secondary = false }: {
+export function Form({ onSave, children, label, secondary = false, modal = false }: {
   onSave: (data: Record<string, FormDataEntryValue>) => Promise<void>;
   children?: ReactNode;
   label: string;
-  secondary?: boolean;
+  secondary?: boolean; modal?: boolean;
 }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -35,6 +38,14 @@ export function Form({ onSave, children, label, secondary = false }: {
     catch (error) { setError(message(error)); }
     finally { setPending(false); }
   }
+  if (modal) return <form onSubmit={submit} className={drawerForm}>
+    {children && <DrawerBody>{children}</DrawerBody>}
+    {error && <p role="alert" className="px-6 py-2 text-sm text-destructive">{error}</p>}
+    <DrawerFooter>
+      <DialogClose asChild><Button type="button" disabled={pending} variant="outline">Cancel</Button></DialogClose>
+      <Button type="submit" disabled={pending}>{pending ? "Working…" : label}</Button>
+    </DrawerFooter>
+  </form>;
   return <form onSubmit={submit} className="form">
     {children}
     {error && <p role="alert" className="warning">{error}</p>}
@@ -45,15 +56,20 @@ export function Form({ onSave, children, label, secondary = false }: {
 export function Action({ title, label, children, save }: {
   title: string; label: string; children?: ReactNode; save: (input: Record<string, FormDataEntryValue>) => Promise<void>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  return <>
-    <Button variant="outline" className="button" onClick={() => dialog.current?.showModal()}>{title}</Button>
-    <dialog ref={dialog} aria-label={title}>
-      <div className="dialog-head"><h2>{title}</h2><Button variant="outline" className="button" aria-label={`Cancel ${title}`} onClick={() => dialog.current?.close()}>Cancel</Button></div>
-      <Form label={label} onSave={async data => { await save(data); dialog.current?.close(); }}>
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return <Dialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
+    <DialogTrigger asChild><Button variant="outline">{title}</Button></DialogTrigger>
+    <DialogContent aria-describedby={undefined}>
+      <DialogTitle>{title}</DialogTitle>
+      <Form label={label} onSave={async data => {
+        setBusy(true);
+        try { await save(data); setOpen(false); }
+        finally { setBusy(false); }
+      }}>
         {children}
         <Field label="Reason"><Textarea name="reason" required maxLength={1000} rows={3} /></Field>
       </Form>
-    </dialog>
-  </>;
+    </DialogContent>
+  </Dialog>;
 }

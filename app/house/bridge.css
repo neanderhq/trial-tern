@@ -1,6 +1,6 @@
 @import "./actions-and-data.css";
 /* Existing application controls mapped to the shared workspace palette. */
-body { background: var(--background); color: var(--foreground); font-size: 14px; line-height: 1.5; }
+body { background: var(--background); color: var(--foreground); font-size: 14px; line-height: 20px; }
 html.dark { color-scheme: dark; }
 :where(button, a, input, textarea, select):focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 :is(.auth, .authPage, .auth-page, .login-shell) {
@@ -41,11 +41,9 @@ body [data-app-sidebar] button, body [data-side-icon] { border: none; font: inhe
 .auth-card .brand { justify-content:center; }
 .auth-card h1 { text-align:center; }
 .auth-card .muted { text-align:center; }
-.card,.register-table,.register-table td,.table-footer,.scope,.segmented a[aria-current],.button:not(.primary) { background:var(--card);color:var(--foreground); }
+.card,.register-table,.register-table td,.scope,.segmented a[aria-current],.button:not(.primary,[data-slot]) { background:var(--card);color:var(--foreground); }
 .dark :is(.link-button,a:not([data-ui]),.breadcrumb,.auth-links button,.segmented a) { color:var(--foreground); }
 .card { border-radius:14px; }
-body .button.primary { background:var(--primary); border-color:var(--primary); }
-body .button.primary:hover {background:var(--primary-hover);}
 [data-app-content] .scope {gap:16px;flex-wrap:wrap;}
 @media(max-width:640px){.password-action summary { font-size:12px; white-space:nowrap; }.segmented{width:100%;display:flex}.segmented a{flex:1;text-align:center}}
 .sr-only {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;}
@@ -87,3 +85,35 @@ body [data-slot="tabs-list"]:not([data-slide-ready]) > [data-state="active"] {ba
 [data-record-row]:is(:hover,:focus-within) > :is(td,th) { background: var(--muted); }
 [data-record-row] a::after { content: ""; position: absolute; inset: 0; }
 [data-record-row] .rowSelect { position: relative; z-index: 1; }
+
+.experiment-record { display:grid; gap:16px; grid-template-columns:minmax(0,1fr) }
+.experiment-record .heading-row p { margin:4px 0 0; font-size:13px; color:var(--muted-foreground) }
+.experiment-record .stack { margin-top:0 }
+.record-title,.plan-options summary { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.plan-options summary { list-style:none; }
+.plan-options summary::-webkit-details-marker { display:none }
+.plan-options[open] summary svg { transform:rotate(90deg) }
+.history.plain-list li { display:flex; gap:12px; align-items:flex-start; padding:12px 0 }
+.activity-body { flex:1; min-width:0; overflow-wrap:anywhere }
+.activity-title { font-size:14px; font-weight:500 }
+.activity-body :is(.muted,time) { font-size:12px; line-height:18px }
+[data-list-search] { position: relative; }
+[data-list-search] > svg { position: absolute; top: 50%; left: 12px; width: 16px; height: 16px; margin-top: -8px; color: var(--muted-foreground); pointer-events: none; }
+body [data-list-search] > input { padding-inline-start: 36px; }
+[data-people] :is(th,td):last-child { text-align:right; width:1%; }
+[data-people] :is(th,td):first-child { white-space:normal; overflow-wrap:anywhere; }
+@media (max-width: 520px) {
+  [data-app-content] [data-people] :is(th,td) { padding-inline:8px; }
+  [data-people] td:first-child > div { gap:8px; }
+  .toolbar [data-list-search] { width:100%; }
+}
+
+/* Preserve the approved mark without clipping it to the old circular tile. */
+:is([data-ui="brand-mark"],.brand-mark):has(img[src="/product-mark.svg?v=c0f4a6b8768d"]), img[src="/product-mark.svg?v=c0f4a6b8768d"] { background:transparent !important; border-radius:26% !important; object-fit:contain; }
+
+/* Email Campaigns touch targets for shared single-line controls. */
+@media (max-width: 767px) {
+  :is([data-slot="button"], [data-slot="dialog-close"][data-variant], [data-slot="input"], [data-slot="select-trigger"]):not([data-slot="calendar"] *) { min-height: 44px; }
+  [data-slot="button"][data-size^="icon"]:not([data-slot="calendar"] *) { min-width: 44px; }
+  :is([data-slot="input"], [data-slot="textarea"]) { font-size: 16px; }
+}

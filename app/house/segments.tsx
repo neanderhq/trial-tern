@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { SlideMark } from "./motion"
 
 type Option = {label:string; value:string; href?:string}
@@ -15,7 +16,7 @@ export function Segments({label, options, value, onSelect}: {
       const active = item.value === value
       const attrs = {"data-slot":"tabs-trigger","data-state":active ? "active":"inactive"}
       return item.href
-        ? <a key={item.value} href={item.href} aria-current={active ? "page" : undefined} {...attrs}>{item.label}</a>
+        ? <Link scroll={false} key={item.value} href={item.href} aria-current={active ? "page" : undefined} {...attrs}>{item.label}</Link>
         : <button type="button" key={item.value} aria-pressed={active} onClick={() => onSelect?.(item.value)} {...attrs}>{item.label}</button>
     })}
   </Track>

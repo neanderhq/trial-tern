@@ -101,7 +101,7 @@ try {
   await once(ses, "listening");
   sesPort = ses.address().port;
   postgres.migrate();
-  if (!gallery) {
+  if (!gallery && !process.argv.includes("--signup")) {
     await verifyPublisher({
       origin, database: postgres.url, start, stop, actions: identityActions, calls: publisherCalls,
       metadataHost: `127.0.0.1:${sesPort}`, previewHelper,
@@ -115,6 +115,10 @@ try {
 
   await mkdir(directory, { recursive: true });
   browser = await chromium.launch();
+  if (process.argv.includes("--signup")) {
+    const { signupJourney } = await import("../tests/signup-journey.mjs");
+    await signupJourney({browser, origin, identityActions, sent, fixture, directory});
+  } else {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const page = await context.newPage();
   async function inspect(name, width, height) {
@@ -410,6 +414,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(gallery ? "Captured fictional workspace and results PNGs." : "Built runtime, seeded results, browser layout, axe, keyboard dialog, invitation redemption, sample telemetry, and restart checks passed.");
+  }
 } finally {
   await browser?.close();
   try { await stop(); }

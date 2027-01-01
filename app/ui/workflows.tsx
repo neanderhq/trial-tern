@@ -1,5 +1,14 @@
 "use client";
 
+import { ModalHead, modalClass } from "./modal-parts";
+import { PageHeader } from "../house/page-header";
+import { PeopleTable } from "../house/team";
+import { ListSearch, RowMenu } from "../house/list-parts";
+import { Segments } from "../house/segments";
+import { PanelEnter } from "../house/motion";
+import { UserPlus } from "lucide-react";
+import { Dialog, DialogContent, DialogTrigger } from "./primitives/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./primitives/select";
 import { Button } from "./primitives/button";
 import { Textarea } from "./primitives/textarea";
 import { Input } from "./primitives/input";
@@ -9,46 +18,98 @@ import { Action, Badge, Field, Form } from "./controls";
 
 const roles = ["editor", "reviewer", "viewer", "admin"];
 export function TeamPanel({ workspace, team, uid, reload }: { workspace: Workspace; team: Team; uid: string; reload: () => Promise<void> }) {
+  const admin = workspace.role === "admin";
+  const [tab, setTab] = useState("members");
+  const [query, setQuery] = useState("");
+  const [inviteRole,setInviteRole] = useState("editor");
+  const hints: Record<string,string> = {
+    editor:"Creates experiments and edits plans for experiments they own.",
+    reviewer:"Reviews plans they did not write or own.",
+    viewer:"Views experiments and results without making changes.",
+    admin:"Manages workspace access and experiments."
+  };
+  const [leaving, setLeaving] = useState(false);
+  const [edit, setEdit] = useState<{title:string; action:string; data:object; email:string; role?:string} | null>(null);
+  const invites = admin && tab === "invites";
+  const rows = invites ? team.invitations.map(i => ({id:i.id,name:undefined,email:i.email,role:i.role,metadata:[i.delivery,i.used ? "Accepted" : i.revoked ? "Revoked" : "Expires " + dateTime(i.expires)].join(" · ")}))
+    : team.members.map(m => ({id:m.uid,name:m.name ?? undefined,email:m.email,role:m.role,metadata:!m.active ? "Revoked" : m.uid === uid ? "You" : undefined}));
+  function roleCell(id:string, email:string, role:string) {
+    const label = role[0].toUpperCase() + role.slice(1);
+    if (invites || !admin || id === uid || !team.members.some(m => m.uid === id && m.active)) {
+      return <Badge value={label} />;
+    }
+    return <Select value={role} onValueChange={next => {
+      if (next !== role) setEdit({title:"Change role", email, role:next, action:"member-role", data:{uid:id,role:next}});
+    }}>
+      <SelectTrigger size="sm" aria-label={`Role for ${email}`}><SelectValue /></SelectTrigger>
+      <SelectContent position="popper">{roles.map(value => <SelectItem key={value} value={value}>{value[0].toUpperCase()+value.slice(1)}</SelectItem>)}</SelectContent>
+    </Select>;
+  }
+  const matches = rows.filter(row => [row.name ?? "",row.email,row.role].some(v => v.toLowerCase().includes(query.toLowerCase())));
+  const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("");
   async function save(action: string, data: object) {
     try {
       await request(action, { data: { ...data, workspace: workspace.id } });
+      setOpen(false); if (edit) setLeaving(true);
       setStatus(action === "invite" ? "Invitation submitted to managed mail." : "Workspace access updated.");
     } finally { await reload(); }
   }
-  return <div className="stack">
-    <section className="card padded"><h2>Members</h2>
-      <ul className="plain-list">{team.members.map(member => <li key={member.uid} className="member">
-        <div><strong>{member.email}</strong><div><Badge value={member.active ? member.role : "Revoked"} /></div></div>
-        {workspace.role === "admin" && member.active && member.uid !== uid && <details>
-          <summary>Manage {member.email}</summary>
-          <Form label="Save role" onSave={data => save("member-role", { ...data, uid: member.uid })}>
-            <Field label="Role"><select name="role" defaultValue={member.role}>{roles.map(role => <option key={role}>{role}</option>)}</select></Field>
+  return <>
+    <PageHeader title="Team">
+      {workspace.role === "admin" && <Dialog open={open} onOpenChange={next => { if (next) setInviteRole("editor"); setOpen(next); }}>
+        <DialogTrigger asChild><Button><UserPlus aria-hidden="true" />Invite a teammate</Button></DialogTrigger>
+        <DialogContent className={modalClass}>
+          <ModalHead title="Invite a teammate" description="They’ll receive an email with a link to join this workspace. The link expires in 48 hours." />
+          <Form modal label="Send invitation" onSave={data => save("invite", data)}>
+            <Field label="Email"><Input type="email" name="email" autoComplete="email" required maxLength={254} /></Field>
+            <div className="grid gap-2">
+              <label className="text-sm font-medium" htmlFor="invite-role">Role</label>
+              <Select name="role" value={inviteRole} onValueChange={setInviteRole}>
+                <SelectTrigger className="w-full" id="invite-role" aria-describedby="role-help"><SelectValue /></SelectTrigger>
+                <SelectContent position="popper">{roles.map(role => <SelectItem key={role} value={role}>{role[0].toUpperCase()+role.slice(1)}</SelectItem>)}</SelectContent>
+              </Select>
+              <p id="role-help" className="text-xs text-muted-foreground">{hints[inviteRole]}</p>
+            </div>
           </Form>
-          <Action title="Revoke member" label="Revoke access" save={() => save("revoke-member", { uid: member.uid })} />
-        </details>}
-      </li>)}</ul>
-    </section>
-    {workspace.role === "admin" && <>
-      <section className="card padded"><h2>Invite a teammate</h2>
-        <Form label="Send invitation" onSave={data => save("invite", data)}>
-          <div className="fields"><Field label="Email"><Input type="email" name="email" required maxLength={254} /></Field>
-            <Field label="Role"><select name="role">{roles.map(role => <option key={role}>{role}</option>)}</select></Field></div>
+        </DialogContent>
+      </Dialog>}
+    </PageHeader>
+    {status && <p role="status" className="notice">{status}</p>}
+    <div className="toolbar">
+      {admin && <Segments label="Team lists" value={tab} onSelect={setTab} options={[{value:"members",label:"Members"},{value:"invites",label:"Invitations"}]} />}
+      <ListSearch label="Search team" placeholder="Search name, email or role" value={query} onChange={setQuery} />
+    </div>
+    <PanelEnter order={invites ? 1 : 0}>
+      <PeopleTable label={invites ? "Invitations" : "Members"} list={{
+        rows:matches.map(row => ({...row,role:roleCell(row.id,row.email,row.role)})),
+        message:query && !matches.length ? <p role="status">No matches. Try another email or role.</p> : undefined,
+        actions:admin ? ({id,email}) => {
+          if (invites) {
+            const item = team.invitations.find(i => i.id === id);
+            if (!item || item.used) return null;
+            return <RowMenu name={email} actions={[
+              {label:"Reissue invitation",run:()=>setEdit({title:"Reissue invitation",email,action:"invite",data:{email,role:item.role}})},
+              !item.revoked && {label:"Revoke invitation",destructive:true,run:()=>setEdit({title:"Revoke invitation",email,action:"revoke-invite",data:{invitation:id}})}
+            ]} />;
+          }
+          const member = team.members.find(m => m.uid === id);
+          if (!member?.active || id === uid) return null;
+          return <RowMenu name={email} actions={[
+            {label:"Revoke access",destructive:true,run:()=>setEdit({title:"Revoke access",email,action:"revoke-member",data:{uid:id}})}
+          ]} />;
+        } : undefined
+      }} />
+    </PanelEnter>
+    {admin && edit && <Dialog open={!leaving} onOpenChange={next => {if (!next) setLeaving(true);}}>
+      <DialogContent className={modalClass} onCloseAutoFocus={() => { if (leaving) { setEdit(null); setLeaving(false); } }}>
+        <ModalHead title={edit.title} description={edit.role ? <>Change {edit.email} to {edit.role}? {edit.role === "admin" && "Admins can manage workspace access."}</> : edit.email} />
+        <Form modal label={edit.role ? "Save role" : edit.title} onSave={data => save(edit.action,{...edit.data,...data})}>
         </Form>
-        {status && <p role="status" className="notice">{status}</p>}
-      </section>
-      <section className="card padded"><h2>Invitations</h2>
-        {team.invitations.length === 0 && <p className="muted">No invitations have been sent.</p>}
-        <ul className="plain-list">{team.invitations.map(item => <li key={item.id} className="member">
-          <div><strong>{item.email}</strong><p>{item.role} · {item.delivery} · {item.used ? "Accepted" : item.revoked ? "Revoked" : `Expires ${dateTime(item.expires)}`}</p></div>
-          {!item.used && <div className="actions">
-            <Action title={`Reissue invitation to ${item.email}`} label="Send fresh invitation" save={() => save("invite", { email: item.email, role: item.role })} />
-            {!item.revoked && <Action title={`Revoke invitation to ${item.email}`} label="Revoke invitation" save={() => save("revoke-invite", { invitation: item.id })} />}
-          </div>}
-        </li>)}</ul>
-      </section>
-    </>}
-  </div>;
+
+      </DialogContent>
+    </Dialog>}
+  </>;
 }
 
 export function RunControls({ detail, workspace, uid, save }: { detail: Detail; workspace: Workspace; uid: string; save: (action: string, data: object) => Promise<void> }) {

@@ -1,7 +1,7 @@
 import type { Plan } from "../../server/model";
 import type { summarize } from "../../server/results";
 
-export type Workspace = { id: string; name: string; role: "admin" | "editor" | "reviewer" | "viewer" };
+export type Workspace = { displayName?: string | null; id: string; name: string; role: "admin" | "editor" | "reviewer" | "viewer" };
 export type Project = { id: string; name: string };
 export type Profile = { email: string; uid: string; workspaces: Workspace[]; claimed: boolean };
 export type Entry = { id: string; revision: number; current_revision: number; current_review: string; title: string; metric: string; review: string; owner: string; owner_email: string; state?: string; run?: string; started?: string };
@@ -13,7 +13,7 @@ export type Run = { id: string; environment: string; revision: number; state: st
 export type History = { id: string; run: string | null; actor: string; action: string; environment: string | null; revision: number; reason: string | null; created: string };
 export type Detail = { project: string; draft: Revision; frozen: Revision | null; run: Run | null; runs: Run[];
   results: (ReturnType<typeof summarize> & { cutoff: string }) | null; history: History[] };
-export type Member = { uid: string; email: string; role: Workspace["role"]; active: boolean };
+export type Member = { name?: string | null; uid: string; email: string; role: Workspace["role"]; active: boolean };
 type Invitation = { id: string; email: string; role: string; expires: string; used: string | null; revoked: string | null; delivery: string };
 export type Team = { members: Member[]; invitations: Invitation[] };
 

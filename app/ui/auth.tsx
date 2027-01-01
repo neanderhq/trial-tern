@@ -1,6 +1,8 @@
 "use client";
 
-import { SignInPage } from "../house/auth";
+import Link from "next/link";
+import { accountFooter } from "../house/shell";
+import { AuthFrame, PasswordField, SignInPage } from "../house/auth";
 import { message } from "./client";
 import { Button } from "./primitives/button";
 import { Input } from "./primitives/input";
@@ -17,8 +19,33 @@ export function Auth({ params, next }: { params: URLSearchParams; next: (profile
   const [status, setStatus] = useState("");
   const reset = mode === "reset" || params.get("mode") === "resetPassword";
   const [busy, setBusy] = useState(false);
+  if (!invite && !reset && mode === "signup") {
+    return <AuthFrame title={code ? "Verify your email" : "Create an account"} footer={accountFooter}
+      description={code ? "Confirm the address that received this link." : "Create a separate workspace. To join an existing team, use its invitation."}
+      options={<Button asChild variant="outline"><Link href="/">Back to sign in</Link></Button>}>
+      <form data-auth-form="" method="post" onSubmit={async event => {
+        event.preventDefault();
+        const email = new FormData(event.currentTarget).get("email");
+        setBusy(true); setStatus("");
+        try {
+          if (code) next(await request<Profile>("sign-in", { data: { email, method: "link", code } }));
+          else {
+            await request("send-link", { data: { email, entry: "signup" } });
+            setStatus("Check your inbox for a verification link. Already have an account? Sign in instead.");
+          }
+        } catch (error) { setStatus(message(error)); }
+        finally { setBusy(false); }
+      }}>
+        <div data-auth-field=""><label htmlFor="signup-email">Email address</label>
+          <input id="signup-email" name="email" type="email" autoComplete="email" maxLength={254} required /></div>
+        {status && <p role="status">{status}</p>}
+        <Button type="submit" disabled={busy}>{code ? "Verify email" : "Send verification email"}</Button>
+        {code && <Link data-auth-link="" href="/?entry=signup">Request a new link</Link>}
+      </form>
+    </AuthFrame>;
+  }
   if (!invite && !code && !reset && ["signin", "password"].includes(mode)) {
-    return <SignInPage busy={busy} error={status} recover={() => { setStatus(""); setMode("reset"); }}
+    return <SignInPage options={<Button asChild variant="outline"><Link href="/?entry=signup">Create an account</Link></Button>} busy={busy} error={status} recover={() => { setStatus(""); setMode("reset"); }}
       onSubmit={async event => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
@@ -79,4 +106,39 @@ export function Welcome({ profile, invite, refresh }: { profile: Profile; invite
       <Button variant="link" className="link-button" onClick={async () => { await request("sign-out", { data: {} }); window.location.replace(route({ invite })); }}>Sign out</Button>
     </section>
   </main>;
+}
+
+export function FinishSignup({ email, refresh }: { email: string; refresh: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return <AuthFrame title="Create your workspace" description={`Verified as ${email}`} footer={accountFooter}
+    options={<Button variant="outline" disabled={busy} onClick={async () => {
+      await request("sign-out", { data: {} }); window.location.replace("/");
+    }}>Sign out</Button>}>
+    <form data-auth-form="" method="post" onSubmit={async event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const name = String(data.get("name")).trim();
+      const displayName = String(data.get("displayName")).trim();
+      if (!displayName) { setError("Enter your display name."); return; }
+      if (!name) { setError("Enter a workspace name."); return; }
+      setBusy(true); setError("");
+      try {
+        await request("set-password", { data: { email, password: data.get("password") } });
+        const result = await request<{ workspace: string }>("create-workspace", { data: { name, email, displayName } });
+        window.history.replaceState(null, "", route({ workspace: result.workspace }));
+        await refresh();
+      } catch (error) { setError(message(error)); }
+      finally { setBusy(false); }
+    }}>
+      <div data-auth-field=""><label htmlFor="displayName">Display name</label>
+        <input id="displayName" name="displayName" autoComplete="name" required maxLength={80} /></div>
+      <div data-auth-field=""><label htmlFor="name">Workspace name</label>
+        <input id="name" name="name" autoComplete="organization" required maxLength={120} /></div>
+      <PasswordField label="Password" minLength={12} maxLength={128} autoComplete="new-password" aria-describedby="password-help" />
+      <p id="password-help">Use at least 12 characters.</p>
+      {error && <p role="alert">{error}</p>}
+      <Button type="submit" disabled={busy}>Create workspace</Button>
+    </form>
+  </AuthFrame>;
 }

@@ -22,6 +22,13 @@
       "when": 1798446252063,
       "tag": "0002_separate_identity_link_budgets",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798706948527,
+      "tag": "0003_member_display_name",
+      "breakpoints": true
     }
   ]
 }
