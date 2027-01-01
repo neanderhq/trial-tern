@@ -76,8 +76,8 @@ export function TeamPanel({ workspace, team, uid, reload }: { workspace: Workspa
       </Dialog>}
     </PageHeader>
     {status && <p role="status" className="notice">{status}</p>}
-    <div className="toolbar">
-      {admin && <Segments label="Team lists" value={tab} onSelect={setTab} options={[{value:"members",label:"Members"},{value:"invites",label:"Invitations"}]} />}
+    <div className="mb-4" data-list-tools="">
+      {admin && <div data-tab-scroll=""><Segments label="Team lists" value={tab} onSelect={setTab} options={[{value:"members",label:"Members"},{value:"invites",label:"Invitations"}]} /></div>}
       <ListSearch label="Search team" placeholder="Search name, email or role" value={query} onChange={setQuery} />
     </div>
     <PanelEnter order={invites ? 1 : 0}>
@@ -112,6 +112,11 @@ export function TeamPanel({ workspace, team, uid, reload }: { workspace: Workspa
   </>;
 }
 
+function Choice({ name, label, options }: { name: string; label: string; options: string[] }) {
+  return <Select name={name} defaultValue={options[0]}><SelectTrigger aria-label={label} className="w-full"><SelectValue /></SelectTrigger>
+    <SelectContent position="popper">{options.map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>;
+}
+
 export function RunControls({ detail, workspace, uid, save }: { detail: Detail; workspace: Workspace; uid: string; save: (action: string, data: object) => Promise<void> }) {
   const { run, frozen, results } = detail;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -134,11 +139,11 @@ export function RunControls({ detail, workspace, uid, save }: { detail: Detail; 
         <dt>External release</dt><dd>{run.rollout ? `${run.rollout.status} · ${run.rollout.reason}` : "No release observation recorded"}</dd></dl>
       {owns && <div className="actions">
         <Action title="Record decision" label="Save recommendation" save={data => save("decision", data)}>
-          <Field label="Recommendation"><select name="recommendation" defaultValue="Hold"><option>Hold</option><option>Retest</option><option>Ship</option></select></Field>
+          <Field label="Recommendation"><Choice name="recommendation" label="Recommendation" options={["Hold", "Retest", "Ship"]} /></Field>
           {risk && <Field label="Risk rationale (required for Ship)"><Textarea name="exception" maxLength={1500} rows={2} /></Field>}
         </Action>
         {run.decision && <Action title="Record external release" label="Save observation" save={data => save("rollout", data)}>
-          <Field label="Release status"><select name="status"><option>Pending</option><option>Released externally</option><option>Not released</option></select></Field>
+          <Field label="Release status"><Choice name="status" label="Release status" options={["Pending", "Released externally", "Not released"]} /></Field>
         </Action>}
       </div>}
     </> : <>

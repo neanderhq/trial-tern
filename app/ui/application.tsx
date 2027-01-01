@@ -11,13 +11,16 @@ import { Segments } from "../house/segments";
 import { PageHeader } from "../house/page-header";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "./primitives/table";
 import { AppShell } from "../house/app-shell";
-import { FlaskConical, Users } from "lucide-react";
+import { Check, FlaskConical, Plus, Settings as SettingsIcon, Users } from "lucide-react";
 import { Button } from "./primitives/button";
 import { Input } from "./primitives/input";
 import { useCallback, useEffect, useState } from "react";
 import { Auth, Welcome, FinishSignup } from "./auth";
 import { ApiError, dateTime, envs, message, request, route, type Detail, type Entry, type Environment, type Profile, type Project, type Team, type Workspace } from "./client";
-import { Badge, Field, Form, Mark } from "./controls";
+import { Badge, DrawerActions, Field, FormWindow, Mark } from "./controls";
+import { Settings } from "./settings";
+import { ListSearch } from "../house/list-parts";
+import { DropdownMenuContent, DropdownMenuItem } from "./primitives/dropdown-menu";
 import { PlanForm, PlanOverview } from "./plan";
 import { Results } from "./results";
 import { Integration, RunControls, TeamPanel } from "./workflows";
@@ -76,7 +79,16 @@ export default function Application() {
   return <WorkspaceView key={JSON.stringify([profile.uid, workspace.id, workspace.role])} workspace={workspace} profile={profile} params={params} />;
 }
 
+// "profile" is the old address of the settings page.
+const settingsView = (view: string | null) => view === "settings" || view === "profile";
+
 const sections = ["Plan", "Results", "Integration", "History"].map(label => ({ label, value: label.toLowerCase() }));
+
+function Owner({ id, email, name }: { id: string; email?: string | null; name?: string | null }) {
+  if (!email) return <span className="text-muted-foreground">Former member</span>;
+  return <div className="flex items-center gap-3"><InitialsAvatar id={id} name={name || email.split("@")[0]} size="small" />
+    <div className="min-w-0"><div>{name || email}</div>{name && <small>{email}</small>}</div></div>;
+}
 
 function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; profile: Profile; params: URLSearchParams }) {
   const router = useRouter();
@@ -98,7 +110,9 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
   const [loaded, setLoaded] = useState<URLSearchParams | null>(null);
   const loading = loaded !== dataParams;
   const listKey = useRef("");
-  const registerPage = !!experiment || view === "register";
+  const settings = !experiment && settingsView(view);
+  const creating = !experiment && view === "new";
+  const registerPage = !!experiment || view === "register" || creating;
   const refreshingTeam = loading && view === "team" && !experiment && team.members.some(m => m.active && m.uid === profile.uid && m.role === workspace.role);
   const switchingEnv = loading && loaded && view === "register" && !experiment &&
     (loaded.get("view") ?? "register") === "register" && !loaded.has("experiment") &&
@@ -119,7 +133,7 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
       const scope = { workspace: workspace.id, project: selected ?? "", environment };
       const key = JSON.stringify(scope);
       const [people, item, register] = await Promise.all([
-        (dataParams.get("view") === "profile" || registerPage) && !experiment ? null : request<Team>("team", { query: { workspace: workspace.id }, signal }),
+        settingsView(dataParams.get("view")) && !experiment ? null : request<Team>("team", { query: { workspace: workspace.id }, signal }),
         experiment ? request<Detail>("detail", { query: { ...scope, experiment, ...(requestedRun ? { run: requestedRun } : {}) }, signal }) : null,
         selected && registerPage && (!signal || listKey.current !== key) ? request<{ experiments: Entry[] }>("register", { query: scope, signal }) : null,
       ]);
@@ -168,55 +182,38 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
 
   const display = list.filter(item => [item.title, item.metric, item.state ?? item.review].some(value => value.toLowerCase().includes(filter.toLowerCase())));
   const [displayName, setDisplayName] = useState(workspace.displayName);
-  const profileUrl = route({ ...context, view: "profile" });
+  const [naming, setNaming] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const settingsUrl = route({ ...context, view: "settings" });
   const teamUrl = route({ ...context, view: "team" });
   return <AppShell link={Link}
     brand={{name:"Neander AB Testing", href:back, mark:<Mark />}}
-    workspace={{name:workspace.name}}
+    workspace={{name:workspace.name,menu:profile.workspaces.length > 1 ? <DropdownMenuContent align="start">
+      {profile.workspaces.map(item => <DropdownMenuItem key={item.id} onSelect={() => router.push(route({ workspace: item.id, env: environment }))}>
+        {item.name}{item.id === workspace.id && <Check className="ml-auto" aria-label="Current workspace" />}
+      </DropdownMenuItem>)}
+    </DropdownMenuContent> : undefined}}
     groups={[{caption:"Workspace",items:[
       {href:back,label:"Experiments",icon:FlaskConical},
       {href:teamUrl,label:"Team",icon:Users}
     ]}]}
-    account={{page:{href:profileUrl,label:"Profile"},id:profile.uid,name:displayName || profile.email,email:profile.email,role:workspace.role,signOut:async()=>{
+    manage={[{href:settingsUrl,label:"Settings",icon:SettingsIcon}]}
+    account={{page:{href:settingsUrl,label:"Settings"},id:profile.uid,name:displayName || profile.email,email:profile.email,role:workspace.role,signOut:async()=>{
       try { await request("sign-out", { data: {} }); window.location.reload(); }
       catch(error) { setStatus(message(error)); }
     }}}
-    crumbs={[{label:workspace.name,href:back},{label:view==="profile"?"Profile":view==="team"?"Team":"Experiments"}]}
-    current={view==="profile"?profileUrl:view==="team"?teamUrl:back}
-    headerEnd={<div className="password-action"><details><summary>Set account password</summary><Form label="Set password" onSave={async data => {
-              await request("set-password", { data }); setStatus("Password updated.");
-            }}><Field label="New password"><Input type="password" name="password" required minLength={12} maxLength={128} autoComplete="new-password" /></Field></Form></details></div>}>
+    crumbs={[{label:workspace.name,href:back},{label:settings?"Settings":view==="team"?"Team":"Experiments"}]}
+    current={settings?settingsUrl:view==="team"?teamUrl:back}>
     <div id="content">
-      {view !== "profile" && view !== "team" && view !== "new" && (profile.workspaces.length > 1 || (projects.length > 1)) && <div className="scope">{profile.workspaces.length > 1 ? <Select value={workspace.id}
-            onValueChange={value => router.push(route({ workspace: value, env: environment }))}>
-            <SelectTrigger aria-label="Workspace"><SelectValue /></SelectTrigger><SelectContent>
-            {profile.workspaces.map(w => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}</SelectContent></Select> : null}
-          {projects.length > 1 && <><Select value={project}
-            onValueChange={value => router.push(route({ workspace: workspace.id, project: value, env: environment }))}>
-            <SelectTrigger aria-label="Project"><SelectValue /></SelectTrigger><SelectContent>
-            {projects.map(item => <SelectItem value={item.id} key={item.id}>{item.name}</SelectItem>)}</SelectContent></Select></>}
-        </div>}
       <PageEnter page={registerPage ? "register" : view}>
       {status && !experiment && <p className="notice" role="status">{status}</p>}
       {loading && !refreshingTeam && !switchingEnv && !(registerPage && project && loaded) ? <PageLoader mark={<Mark />} label="Loading workspace…" /> : error ? <section className="card padded"><h1>Unable to open this view</h1><p role="alert">{error}</p>
         <div className="actions"><Button variant="outline" className="button" onClick={() => void load()}>Retry</Button><Link scroll={false} href={route({ workspace: workspace.id, env: environment })}>Back to experiments</Link></div></section>
-        : !experiment && view === "profile" ? <>
-          <PageHeader title="Profile" metadata={profile.email} />
-          <section className="card padded">
-            <Form label="Save changes" onSave={async data => {
-              const saved = await request<{ displayName: string }>("update-profile", {
-                data: { workspace: workspace.id, displayName: data.displayName }
-              });
-              setDisplayName(saved.displayName);
-              setTeam(previous => ({ ...previous, members: previous.members.map(member =>
-                member.uid === profile.uid ? { ...member, name: saved.displayName } : member) }));
-              setStatus("Profile updated.");
-            }}>
-              <Field label="Display name"><Input key={displayName} name="displayName" defaultValue={displayName ?? ""} autoComplete="name" maxLength={80} required /></Field>
-              <p className="text-sm text-muted-foreground">Shown to teammates in {workspace.name}.</p>
-            </Form>
-          </section>
-        </> : !experiment && view === "team" ? <>
+        : settings ? <Settings profile={profile} workspace={workspace} name={displayName} renamed={name => {
+            setDisplayName(name);
+            setTeam(previous => ({ ...previous, members: previous.members.map(member => member.uid === profile.uid ? { ...member, name } : member) }));
+          }} /> : !experiment && view === "team" ? <>
 
           <div aria-busy={refreshingTeam} inert={refreshingTeam}>
           <TeamPanel workspace={workspace} team={team} uid={profile.uid} reload={async () => {
@@ -224,55 +221,61 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
             setTeam(people);
           }} />
           </div>
-        </> : !experiment && view === "new" && project && canEdit ? <>
-          <PageHeader title="New experiment" metadata={projectName + " · " + envs[environment]}>
-            <Link scroll={false} href={back}>Back to experiments</Link>
-          </PageHeader>
-          <section className="card padded"><PlanForm owner={profile.uid} members={team.members} save={data => save("save-plan", data)} /></section>
         </> : <>
           <PageHeader title="Experiments" metadata={projects.length === 1 ? projectName : undefined}>
-            {canEdit && project && <Button asChild><Link scroll={false} href={route({ ...context, view: "new" })}>+ New experiment</Link></Button>}
+            {canEdit && project && <><Button variant="outline" onClick={() => setNaming(true)}>New project</Button>
+              <Button asChild><Link scroll={false} href={route({ ...context, view: "new" })}><Plus aria-hidden="true" />New experiment</Link></Button></>}
           </PageHeader>
           {!project ? <section className="card empty"><h2>Create your first project</h2><p className="muted">Projects keep experiments and their environments together.</p>
-            {canEdit && <Form label="Create project" onSave={async data => {
-              const created = await request<{ project: string }>("create-project", { data: { ...data, workspace: workspace.id } });
-              projectCache.current = null; router.push(route({ ...context, project: created.project }));
-            }}><Field label="Project name"><Input required name="name" maxLength={120} /></Field></Form>}
+            {canEdit && <Button onClick={() => setNaming(true)}><Plus aria-hidden="true" />New project</Button>}
           </section> : <>
-            <div className="toolbar" data-report-toolbar>
-              <Segments label="Environment" value={environment}
+            <div data-list-tools="">
+              <div data-tab-scroll=""><Segments label="Environment" value={environment}
                 onSelect={value => { if (value !== environment) window.history.pushState(null, "", environmentHref(value)); }}
-                options={Object.entries(envs).map(([value,label]) => ({value,label}))} />
-              <Input aria-label="Filter experiments" placeholder="Filter experiments…" type="search" value={filter} onChange={event => setFilter(event.target.value)} />
-              {canEdit && <details className="project-create"><summary>New project</summary>
-                <Form label="Create project" onSave={async data => {
-                  const created = await request<{ project: string }>("create-project", { data: { ...data, workspace: workspace.id } });
-                  projectCache.current = null; router.push(route({ ...context, project: created.project }));
-                }}><Field label="Project name"><Input required name="name" maxLength={120} /></Field></Form>
-              </details>}
+                options={Object.entries(envs).map(([value,label]) => ({value,label}))} /></div>
+              {projects.length > 1 && <Select value={project} onValueChange={value => router.push(route({ workspace: workspace.id, project: value, env: environment }))}>
+                <SelectTrigger aria-label="Project"><SelectValue /></SelectTrigger>
+                <SelectContent position="popper">{projects.map(item => <SelectItem value={item.id} key={item.id}>{item.name}</SelectItem>)}</SelectContent>
+              </Select>}
+              <ListSearch label="Search experiments" placeholder="Search experiments" value={filter} onChange={setFilter} />
             </div>
             <section className="card table-card" aria-label="Experiment register" aria-busy={!!switchingEnv}>
               {display.length ? <div data-table-scroll="" role="region" tabIndex={0} aria-label="Experiments table">
-                <Table className="register-table"><TableHeader><TableRow><TableHead scope="col" data-column-header>Experiment</TableHead><TableHead scope="col" data-column-header>Status</TableHead><TableHead scope="col" className="register-wide" data-column-header>Owner</TableHead><TableHead scope="col" className="register-wide" data-column-header>Revision</TableHead></TableRow></TableHeader>
+                <Table className="register-table"><TableHeader><TableRow><TableHead scope="col" data-column-header>{display.length} {display.length === 1 ? "experiment" : "experiments"}</TableHead><TableHead scope="col" data-column-header>Status</TableHead><TableHead scope="col" className="register-wide" data-column-header>Owner</TableHead><TableHead scope="col" className="register-wide" data-column-header>Revision</TableHead></TableRow></TableHeader>
                   <TableBody inert={!!switchingEnv}>{display.map(item => <TableRow data-record-row key={item.id}>
                     <th scope="row"><Link scroll={false} href={route({ ...context, experiment: item.id, view: item.run && item.current_review !== "pending" ? "results" : "plan" })}>{item.title}</Link><small>{item.metric}</small>
                       <small className="register-compact">{item.owner_email ?? "Former member"} · Revision {item.revision}
                         {item.current_revision !== item.revision && ` · Latest ${item.current_revision} ${item.current_review}`}</small>
                     </th>
                     <TableCell><Badge value={item.state ?? item.review} /></TableCell>
-                    <TableCell className="register-wide">{item.owner_email ?? "Former member"}</TableCell>
+                    <TableCell className="register-wide"><Owner id={item.owner} email={item.owner_email} name={team.members.find(m => m.uid === item.owner)?.name} /></TableCell>
                     <TableCell className="register-wide">{item.revision}
                       {item.current_revision !== item.revision && <small>Latest {item.current_revision} · {item.current_review}</small>}</TableCell>
                   </TableRow>)}</TableBody></Table>
               </div> : <div className="empty" data-empty-state><h2>{filter ? "No matching experiments" : "No experiments in this environment"}</h2>
-                <p className="muted">{filter ? "Clear the filter to see all experiments." : "Create a draft or choose another environment."}</p>
-                {filter && <Button variant="outline" className="button" onClick={() => setFilter("")}>Clear filter</Button>}
+                <p className="muted">{filter ? "Try another search." : canEdit ? "Create your first one with New experiment, or choose another environment." : "Choose another environment."}</p>
+                {filter && <Button variant="outline" className="button" onClick={() => setFilter("")}>Clear search</Button>}
               </div>}
               {switchingEnv && <span className="sr-only" role="status">Updating experiments…</span>}
             </section>
           </>}
         </>}
       </PageEnter>
+      <FormWindow open={naming} setOpen={setNaming} title="New project" description="Projects keep experiments and their environments together." label="Create project" save={async data => {
+        const created = await request<{ project: string }>("create-project", { data: { ...data, workspace: workspace.id } });
+        projectCache.current = null; router.push(route({ ...context, project: created.project }));
+      }}><Field label="Project name"><Input required name="name" maxLength={120} /></Field></FormWindow>
+      {creating && project && canEdit && loaded && !error && <RecordDrawer open title="New experiment" unsaved={dirty} saving={saving} footer={<DrawerActions form="plan-form" label="Create draft" saving={saving} />}
+        close={() => { setDirty(false); window.history.replaceState(null, "", back); }}>
+        <p className="muted">{projectName} · {envs[environment]}</p>
+        <div className="mt-4" onChangeCapture={() => setDirty(true)}>
+          <PlanForm owner={profile.uid} members={team.members} save={async data => {
+            setSaving(true);
+            try { await save("save-plan", data); setDirty(false); }
+            finally { setSaving(false); }
+          }} />
+        </div>
+      </RecordDrawer>}
       {experiment && detail && !loading && !error && <RecordDrawer open wide title={<span className="record-title">{detail.frozen && section !== "plan" ? detail.frozen.plan.title : detail.draft.plan.title} <Badge value={(section === "plan" ? detail.draft.review : detail.run?.state) ?? detail.draft.review} /></span>}
         close={() => window.history.replaceState(null, "", back)}>
         <div className="experiment-record">

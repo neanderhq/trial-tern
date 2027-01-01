@@ -7,7 +7,7 @@ import { Textarea } from "./primitives/textarea";
 import { Input } from "./primitives/input";
 import type { Plan } from "../../server/model";
 import { type Detail, type Environment, type Member, type Profile, type Workspace } from "./client";
-import { Action, Field, Form } from "./controls";
+import { Action, DrawerActions, Field, Form } from "./controls";
 
 const defaults: Plan = {
   title: "", hypothesis: "", unit: "account", control: "control", treatment: "treatment",
@@ -20,7 +20,7 @@ export function PlanForm({ draft, owner, members, save }: {
   save: (data: { plan: Plan; owner: string }) => Promise<void>;
 }) {
   const p = draft?.plan ?? defaults;
-  return <Form label={draft ? "Save new revision" : "Create draft"} onSave={async data => {
+  return <Form id="plan-form" label="" onSave={async data => {
     await save({ owner: String(data.owner), plan: {
       title: String(data.title), hypothesis: String(data.hypothesis), unit: data.unit === "user" ? "user" : "account",
       control: String(data.control), treatment: String(data.treatment), controlLabel: String(data.controlLabel),
@@ -38,7 +38,7 @@ export function PlanForm({ draft, owner, members, save }: {
       <summary><ChevronRight size={16} aria-hidden="true" />Advanced settings</summary>
       <div className="fields">
       <Field label="Owner"><Select name="owner" defaultValue={draft?.owner ?? owner} required><SelectTrigger aria-label="Owner" className="w-full"><SelectValue /></SelectTrigger><SelectContent>
-        {members.filter(m => m.active && (m.role === "editor" || m.role === "admin")).map(m => <SelectItem key={m.uid} value={m.uid}>{m.email}</SelectItem>)}
+        {members.filter(m => m.active && (m.role === "editor" || m.role === "admin")).map(m => <SelectItem key={m.uid} value={m.uid}>{m.name || m.email}</SelectItem>)}
       </SelectContent></Select></Field>
       <Field label="Randomization unit"><Select name="unit" defaultValue={p.unit}><SelectTrigger aria-label="Randomization unit" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="account">Opaque account ID</SelectItem><SelectItem value="user">Opaque user ID</SelectItem></SelectContent></Select></Field>
       <Field label="Control label"><Input name="controlLabel" required maxLength={64} defaultValue={p.controlLabel} /></Field>
@@ -81,19 +81,19 @@ export function PlanOverview({ detail, environment, workspace, profile, members,
       </dl>
       {environment === "live" && d.review !== "approved" && <p className="notice">Live requires approval from a different reviewer or administrator on this revision.</p>}
       <div className="actions">
-        {environment === "live" && owns && d.review === "draft" && <Action title="Submit for review" label="Submit revision" save={data => save("submit", { ...data, ...scope })} />}
+        {environment === "live" && owns && d.review === "draft" && <Action primary title="Submit for review" label="Submit revision" save={data => save("submit", { ...data, ...scope })} />}
         {environment === "live" && review && d.review === "pending" && <>
-          <Action title="Approve revision" label="Approve" save={data => save("approve", { ...data, ...scope })} />
+          <Action primary title="Approve revision" label="Approve" save={data => save("approve", { ...data, ...scope })} />
           <Action title="Request changes" label="Send review" save={data => save("request-changes", { ...data, ...scope })} />
         </>}
-        {owns && !hasOpen && (environment !== "live" || d.review === "approved") && <Action
+        {owns && !hasOpen && (environment !== "live" || d.review === "approved") && <Action primary
           title={`Start ${environment === "live" ? "Live" : "run"}`} label="Start experiment"
           save={async data => { await save("start", { ...data, ...scope }); }}>
           <p>The run will freeze revision {d.revision} in this environment. Eligible evaluations can serve Treatment after start.</p>
         </Action>}
       </div>
     </section>
-    {owns && <RecordDrawer open={editing} close={closeEditor} title="Edit plan" unsaved={dirty} saving={saving}>
+    {owns && <RecordDrawer open={editing} close={closeEditor} title="Edit plan" unsaved={dirty} saving={saving} footer={<DrawerActions form="plan-form" label="Save new revision" saving={saving} />}>
       <div className="stack" onChangeCapture={() => setDirty(true)}>
         <p className="muted">Saving creates a new draft. Existing runs keep their original revision.</p>
         <PlanForm key={d.revision} draft={d} members={members} owner={profile.uid} save={async data => {

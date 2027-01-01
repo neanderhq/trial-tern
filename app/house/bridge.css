@@ -35,9 +35,6 @@ body [data-app-sidebar] button, body [data-side-icon] { border: none; font: inhe
   body :is(.auth, .authPage, .auth-page, .login-shell) input { min-height: 44px; font-size: 16px; }
 }
 :root { --product-mark:#dbeafe; --product-mark-foreground:#1d4ed8; --font-body:system-ui,sans-serif; }
-.password-action { position:relative; font-size:13px; }
-.password-action summary { cursor:pointer; list-style:none; padding:8px; border-radius:8px; background:var(--muted); }
-.password-action form { position:absolute; top:44px; right:0; padding:16px; width:min(310px,85vw); background:var(--popover); border:1px solid var(--border); border-radius:12px; box-shadow:0 8px 28px #0002; }
 .auth-card .brand { justify-content:center; }
 .auth-card h1 { text-align:center; }
 .auth-card .muted { text-align:center; }
@@ -45,7 +42,7 @@ body [data-app-sidebar] button, body [data-side-icon] { border: none; font: inhe
 .dark :is(.link-button,a:not([data-ui]),.breadcrumb,.auth-links button,.segmented a) { color:var(--foreground); }
 .card { border-radius:14px; }
 [data-app-content] .scope {gap:16px;flex-wrap:wrap;}
-@media(max-width:640px){.password-action summary { font-size:12px; white-space:nowrap; }.segmented{width:100%;display:flex}.segmented a{flex:1;text-align:center}}
+@media(max-width:640px){.segmented{width:100%;display:flex}.segmented a{flex:1;text-align:center}}
 .sr-only {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;}
 .segmented {background:var(--muted)}
 .segmented a[aria-current] {background:var(--segment-active);color:var(--foreground)}
@@ -74,7 +71,7 @@ body [data-slot="tabs-list"][data-variant="default"] {
   padding:3px; gap:2px; border:0; border-radius:9px; background:var(--muted); overflow-x:auto; box-shadow:none;
 }
 body [data-slot="tabs-list"][data-variant="default"] > [data-slot="tabs-trigger"] {
-  flex:none; padding:0 12px; min-height:30px; height:30px; display:inline-flex; align-items:center;
+  flex:none; width:auto; padding:0 12px; min-height:30px; height:30px; display:inline-flex; align-items:center;
   gap:6px; justify-content:center; white-space:nowrap; font-size:14px; font-weight:500;
   text-decoration:none; border:0; border-radius:6px; background:transparent; box-shadow:none;
 }
@@ -117,3 +114,16 @@ body [data-list-search] > input { padding-inline-start: 36px; }
   [data-slot="button"][data-size^="icon"]:not([data-slot="calendar"] *) { min-width: 44px; }
   :is([data-slot="input"], [data-slot="textarea"]) { font-size: 16px; }
 }
+
+/* A saved message is information, not success. Green stays for states that mean done. */
+.notice, .result-banner:not([data-state=warning]) { border-color: var(--border); background: var(--muted); color: var(--foreground); }
+.badge[data-state=stopped] { background: var(--muted); color: var(--foreground); }
+.register-table tbody th a { color: var(--foreground); text-decoration: none; font-weight: 500; }
+.register-table tbody tr:hover th a { text-decoration: underline; text-underline-offset: 4px; }
+[data-list-tools] { margin-bottom: 16px; }
+.experiment-record .heading-row { align-items: center; justify-content: space-between; }
+body [data-table-scroll] tr:last-child > th[scope=row] { border-bottom: 0; }
+.dark .badge { background: var(--muted); color: var(--foreground); }
+.dark .badge:is([data-state=approved], [data-state=running]) { background: rgb(34 197 94 / .16); color: #86efac; }
+.dark .badge:is([data-state=paused], [data-state=pending], [data-state="changes requested"]),
+.dark :is(.warning, .result-banner[data-state=warning]) { background: rgb(245 158 11 / .14); border-color: rgb(245 158 11 / .3); color: #fcd34d; }
