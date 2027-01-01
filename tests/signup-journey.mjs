@@ -29,7 +29,7 @@ export async function signupJourney({browser, origin, identityActions, sent, fix
   await page.goto(callback);
   await page.getByLabel("Email address").fill(email);
   await btn("Verify email").click();
-  await page.getByLabel("Display name").fill("Alex River");
+  await page.getByLabel("Your name").fill("Alex River");
   await page.getByLabel("Workspace name").fill("Separate Studio");
   await page.getByLabel("Password",{exact:true}).fill(password);
   await page.setViewportSize({width:390,height:844});await page.emulateMedia({colorScheme:"dark"});
@@ -96,13 +96,13 @@ export async function signupJourney({browser, origin, identityActions, sent, fix
   const href=sent[0].Content.Simple.Body.Text.Data.match(/https?:\/\/[^\s]+/)[0];
   assert.equal(new URL(href).origin,origin);
   await editor.goto(href);editor.setDefaultTimeout(5000);
-  await editor.getByLabel("Work email").fill(invited);
-  await editor.getByRole("button",{name:"Email me a link"}).click();
+  await editor.getByLabel("Email address").fill(invited);
+  await editor.getByRole("button",{name:"Send verification email"}).click();
   await expect.poll(()=>identityActions.length).toBe(2);
   await editor.goto(identityActions.at(-1).href);
-  await editor.getByLabel("Work email").fill(invited);
-  await editor.getByRole("button",{name:"Continue with verification"}).click();
-  await editor.getByRole("button",{name:"Accept invitation"}).click();
+  await editor.getByLabel("Email address").fill(invited);
+  await editor.getByRole("button",{name:"Continue"}).click();
+  await editor.getByRole("button",{name:"Join workspace"}).click();
   await editor.getByText("Updated test",{exact:true}).waitFor();
   const member=await profile(editor);
   assert.equal(member.workspaces[0].id,w.id);

@@ -141,9 +141,9 @@ try {
   async function requestVerification(target, email) {
     const before = identityActions.length;
     if (new URL(target.url()).searchParams.has("invite")) {
-      await target.getByLabel("Work email").fill(email);
-      await target.getByRole("button", { name: "Email me a link" }).click();
-      await target.getByText("If this email is eligible", { exact: false }).waitFor();
+      await target.getByLabel("Email address").fill(email);
+      await target.getByRole("button", { name: "Send verification email" }).click();
+      await target.getByText("If this address was invited", { exact: false }).waitFor();
     } else {
       const response = await target.request.post(origin + "/api/trial/send-link", {
         data: { email, entry: "signin", invite: "", continueUrl: target.url() }, headers: { origin },
@@ -155,8 +155,8 @@ try {
     return identityActions.at(-1).href;
   }
   async function verifyIdentity(target, email) {
-    await target.getByLabel("Work email").fill(email);
-    await target.getByRole("button", { name: "Continue with verification" }).click();
+    await target.getByLabel("Email address").fill(email);
+    await target.getByRole("button", { name: /^(Continue|Verify email)$/ }).click();
   }
   await page.goto(deepLink);
   await page.getByRole("button", { name: "Forgot password?" }).waitFor();
@@ -365,7 +365,7 @@ try {
       const callback = await editor.newPage();
       await callback.goto(action);
       await verifyIdentity(callback, "invited@alderline.example");
-      await callback.getByRole("button", { name: "Accept invitation" }).click();
+      await callback.getByRole("button", { name: "Join workspace" }).click();
       await callback.getByRole("heading", { name: "Experiments", exact: true }).waitFor();
       assert.equal((await redeem(callback)).status(), 403);
       const teamState = await (await page.request.get(origin + "/api/trial/team?workspace=" + fixture.workspace)).json();
