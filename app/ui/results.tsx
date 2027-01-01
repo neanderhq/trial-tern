@@ -1,3 +1,4 @@
+import { TableScroll } from "../house/table-scroll";
 import { TrendingUp, ArrowLeftRight, UsersRound } from "lucide-react";
 import { dateTime, type Detail } from "./client";
 
@@ -23,10 +24,10 @@ export function Results({ detail }: { detail: Detail }) {
     </div>
     <section className="card">
       <div className="card-title"><div><h2>Primary outcome</h2><p>{p.metric}</p></div></div>
-      <div className="table-scroll" data-table-frame tabIndex={0} role="region" aria-label="Primary outcome by variant">
+      <TableScroll tabIndex={0} role="region" aria-label="Primary outcome by variant">
         <table className="outcome-table"><thead><tr><th scope="col">Variant</th><th scope="col">Exposed</th><th scope="col">Converted</th><th scope="col">Rate</th></tr></thead>
           <tbody>{[p.controlLabel, p.treatmentLabel].map((label, i) => <tr key={i}><th scope="row">{label}<small>{i ? "Treatment" : "Control"} · {i ? 100 - p.allocation : p.allocation}% allocation</small></th><td>{num(r.exposed[i])}</td><td>{num(r.primary.counts[i])}</td><td>{pct(r.primary.rates[i])}</td></tr>)}</tbody></table>
-      </div>
+      </TableScroll>
       <p className="body-note">Fixed-horizon interpretation. The 95% interval estimates the absolute difference using independent proportions. Minimum exposure and duration are declared thresholds.</p>
     </section>
     <div className="two-grid">

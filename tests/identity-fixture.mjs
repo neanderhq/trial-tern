@@ -16,9 +16,13 @@ if (adapter) {
 const baseFetch = globalThis.fetch;
 const project = "local-fixture";
 const tenant = "local-fixture-tenant";
+const signup = { email: "new-owner@alderline.example", uid: "fictional-new-owner" };
+let signupPassword;
+let signupCode;
 const accounts = [
   { email: "avery@alderline.example", uid: "fictional-avery" },
   { email: "invited@alderline.example", uid: "fictional-invited-editor" },
+  signup,
 ].map(account => ({
   ...account,
   token: "fixture." + Buffer.from(JSON.stringify({
@@ -45,19 +49,29 @@ globalThis.fetch = async function (input, options) {
       const emailVerified = account.email !== process.env.TRIAL_TERN_TEST_UNVERIFIED_EMAIL;
       return Response.json({ users: [{ localId: account.uid, email: account.email, emailVerified }] });
     }
+    if (account.uid === signup.uid && url.pathname.endsWith(":update") && payload.idToken === account.token) {
+      signupPassword = payload.password;
+      return Response.json({ idToken: account.token });
+    }
+    if (account.uid === signup.uid && url.pathname.endsWith(":signInWithPassword") && signupPassword && payload.password === signupPassword) {
+      return Response.json({ idToken: account.token, localId: account.uid });
+    }
     if (url.pathname.endsWith(":signInWithPassword") && account === accounts[0] && payload.password === "Fictional only 123!") {
       return Response.json({ idToken: account.token, localId: account.uid });
     }
     if (url.pathname.endsWith(":sendOobCode") && ["EMAIL_SIGNIN", "PASSWORD_RESET"].includes(payload.requestType)) {
       const callback = new URL("/", process.env.TRIAL_TERN_ORIGIN);
-      callback.searchParams.set("oobCode", "fictional-verification-" + account.uid);
+      if (account.uid === signup.uid) signupCode = crypto.randomUUID();
+      callback.searchParams.set("oobCode", account.uid === signup.uid ? signupCode : "fictional-verification-" + account.uid);
       callback.searchParams.set("continueUrl", payload.continueUrl);
       const recorded = await baseFetch(new URL("/identity-action", process.env.AWS_ENDPOINT_URL), {
         method: "POST", body: JSON.stringify({ email: account.email, href: callback.href }),
       });
       return Response.json({ email: account.email }, { status: recorded.ok ? 200 : 500 });
     }
-    if (url.pathname.endsWith(":signInWithEmailLink") && payload.oobCode === "fictional-verification-" + account.uid) {
+    if (url.pathname.endsWith(":signInWithEmailLink") && payload.oobCode &&
+        payload.oobCode === (account.uid === signup.uid ? signupCode : "fictional-verification-" + account.uid)) {
+      if (account.uid === signup.uid) signupCode = undefined;
       return Response.json({ idToken: account.token, localId: account.uid });
     }
   }

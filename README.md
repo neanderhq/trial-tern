@@ -1,6 +1,6 @@
 # Neander AB Testing
 
-Neander AB Testing is an invite-only workspace for in-product A/B experiments. A growth team can agree on a plan, connect one product interaction, check the result, and record the rollout recommendation.
+Neander AB Testing lets verified users create isolated workspaces for in-product A/B experiments. Existing workspaces remain invitation-only. A growth team can agree on a plan, connect one product interaction, check the result, and record the rollout recommendation.
 
 ## Run and verify
 
@@ -17,6 +17,12 @@ pnpm gallery
 Run `pnpm build` before `pnpm test:production`. The browser check uses a disposable PostgreSQL instance and fictional Identity Platform responses. If `NEANDER_TEMPLATE_IMAGE` is provided, it tests that Docker image. The gallery command builds and starts the standalone server with those fixtures, then writes the declared PNG files to `.neander/screenshots/`.
 
 For local manual work with a managed test environment, export the values in `.env.example`, run `pnpm migrate`, optionally run `pnpm seed`, then `pnpm dev`. The fictional seed adds a separate workspace and 50,000 events. Repeat runs preserve saved records. Seed only a disposable workspace. A first-use check starts with a migrated, blank database.
+
+## Create a separate workspace
+
+Choose **Create an account**, verify your email, then enter a workspace name and password. This creates a separate admin workspace. To join a team, use its invitation. Publisher setup remains separate.
+
+After preparing the standalone build, run `node scripts/verify-production.mjs --signup` with the disposable identity and database fixtures to check this flow.
 
 ## Workspace workflow
 

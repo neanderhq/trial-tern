@@ -19,12 +19,37 @@ export async function membership(client: PoolClient, actor: Identity, workspace:
   return { ...actor, workspace, role };
 }
 
+export async function updateProfile(actor: Identity, input: Input) {
+  const displayName = text(80).parse(input.displayName);
+  const result = await db().query(
+    "update members set display_name=$1 where workspace=$2 and uid=$3 and email=$4 and active",
+    [displayName, id.parse(input.workspace), actor.uid, actor.email]);
+  if (!result.rowCount) throw new Problem(403, "This workspace is unavailable.");
+  return { displayName };
+}
+
 export async function profile(actor: Identity) {
   const { rows } = await db().query(
-    "select w.id,w.name,m.role from workspaces w join members m on m.workspace=w.id where m.uid=$1 and m.email=$2 and m.active order by w.name",
+    "select w.id,w.name,m.role,m.display_name as \"displayName\" from workspaces w join members m on m.workspace=w.id where m.uid=$1 and m.email=$2 and m.active order by w.name",
     [actor.uid, actor.email]);
   const claimed = Boolean((await db().query("select 1 from workspaces where first")).rowCount);
   return { email: actor.email, uid: actor.uid, workspaces: rows, claimed };
+}
+
+// A verified newcomer can own one new, empty workspace. Only claim() can
+// provision the publisher workspace and only redeem() can join another team.
+export async function createWorkspace(actor: Identity, input: Input) {
+  const name = text(120).parse(input.name);
+  return transaction(async client => {
+    await client.query("select pg_advisory_xact_lock(7621842)");
+    if ((await client.query("select 1 from members where uid=$1 or email=$2", [actor.uid, actor.email])).rowCount) {
+      throw new Problem(409, "This account already belongs to a workspace. Sign in or ask your administrator for access.");
+    }
+    const workspace = randomUUID();
+    await client.query("insert into workspaces (id,name,first) values ($1,$2,false)", [workspace, name]);
+    await client.query("insert into members (workspace,uid,email,role,display_name) values ($1,$2,$3,'admin',$4)", [workspace, actor.uid, actor.email, text(80).parse(input.displayName)]);
+    return { workspace };
+  });
 }
 
 export async function claim(actor: Identity, input: Input) {
@@ -88,7 +113,7 @@ export async function redeem(actor: Identity, token: string) {
 }
 
 export async function team(client: PoolClient, member: Member) {
-  const { rows: members } = await client.query("select uid,email,role,active from members where workspace=$1 order by email", [member.workspace]);
+  const { rows: members } = await client.query("select uid,email,role,active,display_name as name from members where workspace=$1 order by email", [member.workspace]);
   if (member.role !== "admin") return { members: members.filter(m => m.active), invitations: [] };
   const { rows: invitations } = await client.query(
     "select id,email,role,expires,used,revoked,delivery from invitations where workspace=$1 order by expires desc", [member.workspace]);

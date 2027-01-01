@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { invitationPattern } from "../../../../lib/continuation.ts";
 import { transaction } from "../../../../server/db.ts";
-import { claim, invite, manageTeam, membership, profile, redeem, team, type Input } from "../../../../server/workspace.ts";
+import { claim, createWorkspace, invite, manageTeam, membership, profile, updateProfile, redeem, team, type Input } from "../../../../server/workspace.ts";
 import { cookieToken, emailSchema, origin, sendLink, session, setPassword, signIn, updatePassword, verify } from "../../../../server/identity.ts";
 import { createProject, detail, exportRun, projects, register, reviewPlan, rotate, runAction, savePlan, start } from "../../../../server/experiment.ts";
 import { baseline, evaluate, ingest, runtimeScope, sampleScope } from "../../../../server/runtime.ts";
@@ -55,7 +55,7 @@ async function dispatch(request: Request, action: string) {
 
   if (action === "send-link") {
     const email = emailSchema.parse(input.email);
-    const entry = z.enum(["setup", "invite", "signin", "reset"]).parse(input.entry);
+    const entry = z.enum(["signup", "setup", "invite", "signin", "reset"]).parse(input.entry);
     const continuation = z.string().max(2048).optional().parse(input.continueUrl);
     return json(await sendLink(email, entry, entry === "invite" ? token.parse(input.invite) : undefined, continuation));
   }
@@ -72,9 +72,14 @@ async function dispatch(request: Request, action: string) {
 
   const sessionToken = cookieToken(request);
   const actor = await verify(sessionToken);
+  if ((action === "create-workspace" || action === "set-password") && input.email !== undefined && actor.email !== input.email) {
+    throw new Problem(409, "Your account changed. Please sign in again.");
+  }
   switch (action) {
     case "set-password": return session(json({ updated: true }), await setPassword(sessionToken, password.parse(input.password)));
+    case "update-profile": return json(await updateProfile(actor, input));
     case "profile": return json(await profile(actor));
+    case "create-workspace": return json(await createWorkspace(actor, input), 201);
     case "claim": return json(await claim(actor, input), 201);
     case "invite": return json(await invite(actor, input), 201);
     case "redeem": return json(await redeem(actor, token.parse(input.invite)));
@@ -127,7 +132,7 @@ async function handle(request: Request, params: Parameters) {
       const field = issue.path.join(" · ");
       return json({ error: field ? `${field}: ${issue.message}` : issue.message }, 400);
     }
-    console.error("Trial Tern request failed", action, error instanceof Error ? error.name : "unknown");
+    console.error("Neander AB Testing request failed", action, error instanceof Error ? error.name : "unknown");
     return json({ error: "Neander AB Testing is temporarily unavailable. Try again shortly." }, 503);
   }
 }

@@ -7,7 +7,7 @@ export const workspaces = pgTable("workspaces", {
 }, t => [uniqueIndex("one_publisher_claim").on(t.first).where(sql`${t.first}`)]);
 export const members = pgTable("members", {
   workspace: uuid().notNull().references(() => workspaces.id), uid: text().notNull(),
-  email: text().notNull(), role: text().notNull(), active: boolean().default(true).notNull(),
+  displayName: text("display_name"), email: text().notNull(), role: text().notNull(), active: boolean().default(true).notNull(),
 }, (t) => [primaryKey({ columns: [t.workspace, t.uid] }), unique().on(t.workspace, t.email)]);
 export const identityLinkBudgets = pgTable("identity_link_budgets", {
   recipient: text().primaryKey(),

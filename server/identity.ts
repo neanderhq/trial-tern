@@ -133,10 +133,13 @@ async function reserveLinkSend(recipient: string, recovery: boolean) {
   return rowCount === 1;
 }
 
-export async function sendLink(email: string, entry: "setup" | "invite" | "signin" | "reset", invite?: string, continuation?: string) {
+export async function sendLink(email: string, entry: "signup" | "setup" | "invite" | "signin" | "reset", invite?: string, continuation?: string) {
   if (entry === "setup") {
     if ((await db().query("select 1 from workspaces where first")).rowCount) throw new Problem(409, "The workspace is already set up.");
     if (email !== await publisherEmail()) return { sent: true };
+  } else if (entry === "signup") {
+    // Use the same neutral response for existing and revoked accounts.
+    if ((await db().query("select 1 from members where email=$1", [email])).rowCount) return { sent: true };
   } else if (entry === "invite") {
     if (!(await db().query("select 1 from invitations where digest=$1 and email=$2 and used is null and revoked is null and expires>now()", [invite ? hash(invite) : null, email])).rowCount) return { sent: true };
   } else if (!(await db().query("select 1 from members where email=$1 and active", [email])).rowCount) return { sent: true };
