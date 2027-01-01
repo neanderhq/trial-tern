@@ -244,7 +244,7 @@ function WorkspaceView({ workspace, profile, params }: { workspace: Workspace; p
                 <Table className="register-table"><TableHeader><TableRow><TableHead scope="col" data-column-header>{display.length} {display.length === 1 ? "experiment" : "experiments"}</TableHead><TableHead scope="col" data-column-header>Status</TableHead><TableHead scope="col" className="register-wide" data-column-header>Owner</TableHead><TableHead scope="col" className="register-wide" data-column-header>Revision</TableHead></TableRow></TableHeader>
                   <TableBody inert={!!switchingEnv}>{display.map(item => <TableRow data-record-row key={item.id}>
                     <th scope="row"><Link scroll={false} href={route({ ...context, experiment: item.id, view: item.run && item.current_review !== "pending" ? "results" : "plan" })}>{item.title}</Link><small>{item.metric}</small>
-                      <small className="register-compact">{item.owner_email ?? "Former member"} · Revision {item.revision}
+                      <small className="register-compact">{team.members.find(m => m.uid === item.owner)?.name || item.owner_email || "Former member"} · <span className="whitespace-nowrap">Revision {item.revision}</span>
                         {item.current_revision !== item.revision && ` · Latest ${item.current_revision} ${item.current_review}`}</small>
                     </th>
                     <TableCell><Badge value={item.state ?? item.review} /></TableCell>
